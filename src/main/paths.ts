@@ -22,6 +22,11 @@ export function getStorePath(): string {
   return path.join(getDataRoot(), 'soundboard.json')
 }
 
+/** Custom key images live next to the sounds, under dataRoot/images. */
+export function getImagesDir(): string {
+  return path.join(getDataRoot(), 'images')
+}
+
 /** Bundled test clip; lives in resources/ which ships inside the asar. */
 export function getTestClipPath(): string {
   return path.join(app.getAppPath(), 'resources', 'test-clip.wav')
@@ -29,4 +34,5 @@ export function getTestClipPath(): string {
 
 export function ensureDataDirs(): void {
   fs.mkdirSync(getSoundsDir(), { recursive: true })
+  fs.mkdirSync(getImagesDir(), { recursive: true })
 }

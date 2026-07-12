@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AppStateProvider } from './state/AppState'
 import { SettingsPage } from './pages/SettingsPage'
+import { SoundsPage } from './pages/SoundsPage'
 import { Toasts } from './components/Toasts'
 import { FeedbackWarning } from './components/FeedbackWarning'
 
@@ -44,7 +45,7 @@ function Shell({ initialPage }: { initialPage: Page }): React.JSX.Element {
       <main className="content">
         <FeedbackWarning />
         {page === 'soundboard' && <Placeholder title="Soundboard" milestone="M3" />}
-        {page === 'sounds' && <Placeholder title="Sounds" milestone="M2" />}
+        {page === 'sounds' && <SoundsPage />}
         {page === 'settings' && <SettingsPage />}
       </main>
       <Toasts />

@@ -9,6 +9,7 @@ import {
   type ReactNode
 } from 'react'
 import { audioEngine, TEST_CLIP_ID } from '../audio/engine'
+import { invalidateImages } from './imageCache'
 import type { DeviceLists } from '../audio/AudioEngine'
 import {
   STOP_ALL_BINDING,
@@ -44,6 +45,7 @@ export interface AppStateValue {
     id: string,
     patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath'>>
   ) => Promise<void>
+  pickImage: (id: string) => Promise<void>
 
   bindings: Bindings
   assignBinding: (bindingKey: string, soundId: string | null) => Promise<void>
@@ -407,10 +409,19 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   const updateSoundMeta = useCallback(
     async (id: string, patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath'>>) => {
       const updated = await window.soundboard.sounds.updateMeta(id, patch)
+      if (patch.imagePath === null) invalidateImages(id)
       if (updated) setSounds((prev) => prev.map((s) => (s.id === id ? updated : s)))
     },
     []
   )
+
+  const pickImage = useCallback(async (id: string) => {
+    const updated = await window.soundboard.sounds.pickImage(id)
+    if (updated) {
+      invalidateImages(id)
+      setSounds((prev) => prev.map((s) => (s.id === id ? updated : s)))
+    }
+  }, [])
 
   // -------------------------------------------------------------- bindings
 
@@ -460,6 +471,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
       removeSound,
       relinkSound,
       updateSoundMeta,
+      pickImage,
       bindings,
       assignBinding,
       unavailableHotkeys,
@@ -485,6 +497,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
     removeSound,
     relinkSound,
     updateSoundMeta,
+    pickImage,
     bindings,
     assignBinding,
     unavailableHotkeys,

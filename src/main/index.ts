@@ -8,9 +8,11 @@ import {
   importSounds,
   readExternalFile,
   readSoundFile,
+  readSoundImage,
   relinkSound,
   removeSound,
   scanSounds,
+  setSoundImage,
   updateSoundMeta
 } from './sounds'
 import {
@@ -111,6 +113,17 @@ function registerIpc(): void {
   ipcMain.handle('sounds:remove', (_e, id: string) => removeSound(id))
   ipcMain.handle('sounds:relink', (_e, id: string, newPath: string) => relinkSound(id, newPath))
   ipcMain.handle('sounds:updateMeta', (_e, id: string, patch) => updateSoundMeta(id, patch))
+  ipcMain.handle('sounds:readImage', (_e, id: string) => readSoundImage(id))
+  ipcMain.handle('sounds:pickImage', async (_e, id: string) => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a key image',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return setSoundImage(id, result.filePaths[0])
+  })
   ipcMain.handle('sounds:pickFiles', async () => {
     if (!mainWindow) return []
     const result = await dialog.showOpenDialog(mainWindow, {

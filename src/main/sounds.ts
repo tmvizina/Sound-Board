@@ -8,7 +8,7 @@ import {
   type SoundMeta,
   hasSupportedExtension
 } from '../shared/types'
-import { getSoundsDir } from './paths'
+import { getDataRoot, getImagesDir, getSoundsDir } from './paths'
 import { getStore, setSounds } from './store'
 
 /**
@@ -152,10 +152,19 @@ export async function readExternalFile(filePath: string): Promise<ArrayBuffer | 
   }
 }
 
+function deleteImageFile(meta: SoundMeta): void {
+  if (!meta.imagePath) return
+  try {
+    fs.rmSync(path.join(getDataRoot(), meta.imagePath), { force: true })
+  } catch (err) {
+    console.error('[sounds] failed to delete key image:', err)
+  }
+}
+
 /**
- * Remove a sound: drop its entry, bindings pointing at it, and (if present)
- * its copied file in the sounds folder — otherwise the next scan would
- * immediately re-add it as a new entry.
+ * Remove a sound: drop its entry, bindings pointing at it, its key image,
+ * and (if present) its copied file in the sounds folder — otherwise the next
+ * scan would immediately re-add it as a new entry.
  */
 export function removeSound(id: string): SoundInfo[] {
   const store = getStore()
@@ -166,6 +175,7 @@ export function removeSound(id: string): SoundInfo[] {
     } catch (err) {
       console.error('[sounds] failed to delete file for removed sound:', err)
     }
+    deleteImageFile(meta)
   }
   store.sounds = store.sounds.filter((s) => s.id !== id)
   for (const [key, soundId] of Object.entries(store.bindings)) {
@@ -194,7 +204,7 @@ export async function relinkSound(id: string, newPath: string): Promise<SoundInf
   return toInfo(meta)
 }
 
-/** Patch alias/emoji/imagePath for a sound. */
+/** Patch alias/emoji/imagePath for a sound. Clearing imagePath deletes the copy. */
 export function updateSoundMeta(
   id: string,
   patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath'>>
@@ -206,7 +216,39 @@ export function updateSoundMeta(
     meta.alias = patch.alias.trim()
   }
   if (patch.emoji !== undefined) meta.emoji = patch.emoji
-  if (patch.imagePath !== undefined) meta.imagePath = patch.imagePath
+  if (patch.imagePath !== undefined) {
+    if (patch.imagePath === null) deleteImageFile(meta)
+    meta.imagePath = patch.imagePath
+  }
   setSounds(store.sounds)
   return toInfo(meta)
+}
+
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp']
+
+/** Copy a picked image into dataRoot/images and attach it to the sound. */
+export async function setSoundImage(id: string, sourcePath: string): Promise<SoundInfo | null> {
+  const store = getStore()
+  const meta = store.sounds.find((s) => s.id === id)
+  if (!meta) return null
+  const ext = path.extname(sourcePath).toLowerCase()
+  if (!IMAGE_EXTENSIONS.includes(ext)) return null
+  deleteImageFile(meta)
+  const fileName = `${id}${ext}`
+  await fsp.copyFile(sourcePath, path.join(getImagesDir(), fileName))
+  meta.imagePath = `images/${fileName}`
+  setSounds(store.sounds)
+  return toInfo(meta)
+}
+
+/** Read a sound's key image for display via blob URL (file:// stays blocked). */
+export async function readSoundImage(id: string): Promise<ArrayBuffer | null> {
+  const meta = getStore().sounds.find((s) => s.id === id)
+  if (!meta?.imagePath) return null
+  try {
+    const buf = await fsp.readFile(path.join(getDataRoot(), meta.imagePath))
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+  } catch {
+    return null
+  }
 }

@@ -36,6 +36,10 @@ const api = {
       patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath'>>
     ): Promise<SoundInfo | null> => ipcRenderer.invoke('sounds:updateMeta', id, patch),
     pickFiles: (): Promise<string[]> => ipcRenderer.invoke('sounds:pickFiles'),
+    pickImage: (id: string): Promise<SoundInfo | null> =>
+      ipcRenderer.invoke('sounds:pickImage', id),
+    readImage: (id: string): Promise<ArrayBuffer | null> =>
+      ipcRenderer.invoke('sounds:readImage', id),
     /**
      * Dropped File objects carry no .path in modern Electron/Chromium;
      * webUtils.getPathForFile is the supported way to resolve them.
