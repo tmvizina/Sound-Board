@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AppStateProvider } from './state/AppState'
 import { SettingsPage } from './pages/SettingsPage'
 import { SoundsPage } from './pages/SoundsPage'
+import { SoundboardPage } from './pages/SoundboardPage'
 import { Toasts } from './components/Toasts'
 import { FeedbackWarning } from './components/FeedbackWarning'
 
@@ -44,20 +45,11 @@ function Shell({ initialPage }: { initialPage: Page }): React.JSX.Element {
       </nav>
       <main className="content">
         <FeedbackWarning />
-        {page === 'soundboard' && <Placeholder title="Soundboard" milestone="M3" />}
+        {page === 'soundboard' && <SoundboardPage />}
         {page === 'sounds' && <SoundsPage />}
         {page === 'settings' && <SettingsPage />}
       </main>
       <Toasts />
-    </div>
-  )
-}
-
-function Placeholder({ title, milestone }: { title: string; milestone: string }): React.JSX.Element {
-  return (
-    <div className="page">
-      <h1>{title}</h1>
-      <p className="hint">Arrives in {milestone}.</p>
     </div>
   )
 }

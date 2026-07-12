@@ -88,7 +88,10 @@ export function loadStore(): StoreData {
   if (cache) return cache
   const storePath = getStorePath()
   try {
-    cache = normalize(JSON.parse(fs.readFileSync(storePath, 'utf8')))
+    // Strip a UTF-8 BOM: hand-edits saved by Notepad would otherwise fail to
+    // parse and silently reset the store to defaults.
+    const raw = fs.readFileSync(storePath, 'utf8').replace(/^﻿/, '')
+    cache = normalize(JSON.parse(raw))
   } catch {
     // Missing or unreadable file: start from defaults and create the file
     // immediately so dataRoot/soundboard.json exists after first launch.

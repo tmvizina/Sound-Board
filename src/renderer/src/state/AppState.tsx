@@ -52,6 +52,8 @@ export interface AppStateValue {
   unavailableHotkeys: Set<string>
 
   playingSoundIds: Set<string>
+  /** Increments on every trigger of a sound (including retriggers) — drives key press animations. */
+  playCounts: Record<string, number>
   play: (soundId: string) => void
   playTestClip: () => void
   stopAll: () => void
@@ -81,6 +83,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   const [bindings, setBindings] = useState<Bindings>({})
   const [unavailableHotkeys, setUnavailableHotkeys] = useState<Set<string>>(new Set())
   const [playingSoundIds, setPlayingSoundIds] = useState<Set<string>>(new Set())
+  const [playCounts, setPlayCounts] = useState<Record<string, number>>({})
   const [toasts, setToasts] = useState<Toast[]>([])
 
   const bindingsRef = useRef<Bindings>({})
@@ -224,6 +227,9 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
           else next.delete(soundId)
           return next
         })
+        if (playing) {
+          setPlayCounts((prev) => ({ ...prev, [soundId]: (prev[soundId] ?? 0) + 1 }))
+        }
       })
     )
 
@@ -476,6 +482,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
       assignBinding,
       unavailableHotkeys,
       playingSoundIds,
+      playCounts,
       play,
       playTestClip,
       stopAll,
@@ -502,6 +509,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
     assignBinding,
     unavailableHotkeys,
     playingSoundIds,
+    playCounts,
     play,
     playTestClip,
     stopAll,

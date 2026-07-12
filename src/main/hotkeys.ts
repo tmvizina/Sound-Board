@@ -47,6 +47,8 @@ function toAccelerator(bindingKey: string): string | null {
 }
 
 function send(bindingKey: string): void {
+  // Console marker consumed by automated tests; invisible in normal launches.
+  console.log(`HOTKEY_FIRED ${bindingKey}`)
   if (targetWindow && !targetWindow.isDestroyed()) {
     targetWindow.webContents.send('hotkey:triggered', bindingKey)
   }
