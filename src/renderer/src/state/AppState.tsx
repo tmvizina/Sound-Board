@@ -258,9 +258,19 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
     }
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
+    // Alt-tabbing away with a text field still focused must not leave the
+    // board dead: resume on window blur, re-suspend if the field regains focus.
+    const onWindowBlur = (): void => void window.soundboard.hotkeys.resume()
+    const onWindowFocus = (): void => {
+      if (isTypingTarget(document.activeElement)) void window.soundboard.hotkeys.suspend()
+    }
+    window.addEventListener('blur', onWindowBlur)
+    window.addEventListener('focus', onWindowFocus)
     offs.push(() => {
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
+      window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('focus', onWindowFocus)
     })
 
     return () => offs.forEach((off) => off())

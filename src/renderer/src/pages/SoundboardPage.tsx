@@ -145,6 +145,19 @@ function AssignMenu({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // Closing via Esc removes the focused filter input without a focusout
+  // event, which would leave global hotkeys suspended. Resume explicitly if
+  // focus isn't in another text field when the menu unmounts.
+  useEffect(() => {
+    return () => {
+      const el = document.activeElement
+      const typing =
+        el instanceof HTMLElement &&
+        (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+      if (!typing) void window.soundboard.hotkeys.resume()
+    }
+  }, [])
+
   const shown = sounds.filter(
     (s) => !s.missing && s.alias.toLowerCase().includes(filter.toLowerCase())
   )
