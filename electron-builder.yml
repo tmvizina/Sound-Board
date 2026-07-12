@@ -1,0 +1,19 @@
+appId: com.tmviz.soundboard
+productName: Soundboard
+directories:
+  output: release
+files:
+  - out/**
+  - resources/**
+  - package.json
+win:
+  target:
+    - nsis
+# Per-user install: writes to %LOCALAPPDATA%\Programs, needs no administrator
+# privileges (spec §1/§9.8). Runtime data goes to userData, never the install dir.
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+electronLanguages:
+  - en-US

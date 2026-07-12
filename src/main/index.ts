@@ -1,0 +1,155 @@
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import path from 'node:path'
+import fsp from 'node:fs/promises'
+import type { StoreData } from '../shared/types'
+import { ensureDataDirs, getTestClipPath } from './paths'
+import { flushStore, loadStore, saveStore } from './store'
+import {
+  importSounds,
+  readExternalFile,
+  readSoundFile,
+  relinkSound,
+  removeSound,
+  scanSounds,
+  updateSoundMeta
+} from './sounds'
+import {
+  initHotkeys,
+  registerBindings,
+  releaseHotkeys,
+  resumeHotkeys,
+  suspendHotkeys
+} from './hotkeys'
+
+/**
+ * Self-test mode (dev tooling): SOUNDBOARD_SELFTEST=1 (or --selftest) makes
+ * the renderer run an automated audio-graph check instead of the UI, report
+ * results over IPC, and exit. Used to verify the M0 audio spine end-to-end.
+ */
+const selfTest = process.env.SOUNDBOARD_SELFTEST === '1' || process.argv.includes('--selftest')
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1240,
+    height: 840,
+    minWidth: 940,
+    minHeight: 620,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#101014',
+    title: 'Soundboard',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      // Security defaults (spec §1): isolated renderer, no Node in the page,
+      // everything goes through the typed contextBridge API in the preload.
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Never open new Electron windows; external links go to the OS browser.
+    if (url.startsWith('https://')) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  if (selfTest) {
+    // Relay renderer console to stdout so the self-test transcript is visible.
+    mainWindow.webContents.on('console-message', (event) => {
+      console.log(`[renderer] ${event.message}`)
+    })
+  }
+
+  initHotkeys(mainWindow)
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  }
+}
+
+function registerIpc(): void {
+  ipcMain.handle('store:load', () => loadStore())
+  ipcMain.handle('store:save', (_e, partial: Partial<StoreData>) => {
+    saveStore(partial)
+  })
+
+  ipcMain.handle('sounds:scan', () => scanSounds())
+  ipcMain.handle('sounds:import', (_e, paths: string[]) => importSounds(paths))
+  ipcMain.handle('sounds:readFile', (_e, id: string) => readSoundFile(id))
+  ipcMain.handle('sounds:readExternal', (_e, filePath: string) => readExternalFile(filePath))
+  ipcMain.handle('sounds:remove', (_e, id: string) => removeSound(id))
+  ipcMain.handle('sounds:relink', (_e, id: string, newPath: string) => relinkSound(id, newPath))
+  ipcMain.handle('sounds:updateMeta', (_e, id: string, patch) => updateSoundMeta(id, patch))
+  ipcMain.handle('sounds:pickFiles', async () => {
+    if (!mainWindow) return []
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import sounds',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Audio (mp3, wav)', extensions: ['mp3', 'wav'] }]
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+
+  ipcMain.handle('hotkeys:register', (_e, bindingKeys: string[]) =>
+    registerBindings(bindingKeys)
+  )
+  ipcMain.handle('hotkeys:suspend', () => suspendHotkeys())
+  ipcMain.handle('hotkeys:resume', () => resumeHotkeys())
+
+  ipcMain.handle('app:readTestClip', async () => {
+    const buf = await fsp.readFile(getTestClipPath())
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+  })
+  ipcMain.handle('app:getLaunchFlags', () => ({ selfTest }))
+
+  // Self-test result sink: print a machine-readable report and exit with a
+  // meaningful code so scripts/run-selftest.mjs can gate on it.
+  ipcMain.on('app:selfTestReport', (_e, report: { ok: boolean }) => {
+    console.log(`SELFTEST_RESULT ${JSON.stringify(report)}`)
+    flushStore()
+    app.exit(report.ok ? 0 : 1)
+  })
+}
+
+app.whenReady().then(() => {
+  /**
+   * Permission plumbing (spec §3.4) — REQUIRED, or device enumeration returns
+   * unlabeled/empty results, getUserMedia fails, and AudioContext.setSinkId()
+   * is rejected with NotAllowedError:
+   * - 'media' / 'audioCapture' gate microphone capture.
+   * - 'speaker-selection' gates selectAudioOutput/setSinkId output routing.
+   * Everything else stays denied.
+   */
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(['media', 'speaker-selection'].includes(permission))
+  })
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) =>
+    ['media', 'audioCapture', 'speaker-selection'].includes(permission)
+  )
+
+  ensureDataDirs()
+  loadStore()
+  registerIpc()
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('will-quit', () => {
+  // Unregister all global shortcuts on quit (spec §5) and flush pending saves.
+  releaseHotkeys()
+  flushStore()
+})
+
+app.on('window-all-closed', () => {
+  app.quit()
+})

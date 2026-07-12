@@ -1,0 +1,30 @@
+{
+  "name": "soundboard",
+  "version": "0.1.0",
+  "description": "Soundboard Mixer — mixes your microphone with soundboard clips and routes the mix to any Windows output device (e.g. a virtual audio cable) so voice chat apps hear both.",
+  "main": "out/main/index.js",
+  "type": "commonjs",
+  "author": "tmviz",
+  "license": "MIT",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "build": "electron-vite build",
+    "package": "electron-vite build && electron-builder --win",
+    "selftest": "electron-vite build && node scripts/run-selftest.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.6"
+  }
+}

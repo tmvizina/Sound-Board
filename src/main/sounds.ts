@@ -1,0 +1,212 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import {
+  type ImportResult,
+  type SoundInfo,
+  type SoundMeta,
+  hasSupportedExtension
+} from '../shared/types'
+import { getSoundsDir } from './paths'
+import { getStore, setSounds } from './store'
+
+/**
+ * Sound library management (spec §6). All filesystem work happens here in the
+ * main process; the renderer only ever sees metadata and ArrayBuffers.
+ */
+
+function soundPath(meta: SoundMeta): string {
+  return path.join(getSoundsDir(), meta.fileName)
+}
+
+function toInfo(meta: SoundMeta): SoundInfo {
+  return { ...meta, missing: !fs.existsSync(soundPath(meta)) }
+}
+
+function defaultAlias(fileName: string): string {
+  return path.basename(fileName, path.extname(fileName))
+}
+
+/**
+ * Scan dataRoot/sounds for .mp3/.wav and reconcile with the store:
+ * files without an entry get one (alias = filename minus extension); entries
+ * whose files are gone are flagged missing but kept so the UI can offer
+ * remove/relink without breaking anything else.
+ */
+export function scanSounds(): SoundInfo[] {
+  const store = getStore()
+  const soundsDir = getSoundsDir()
+
+  let files: string[] = []
+  try {
+    files = fs
+      .readdirSync(soundsDir)
+      .filter((name) => hasSupportedExtension(name))
+      .filter((name) => {
+        try {
+          return fs.statSync(path.join(soundsDir, name)).isFile()
+        } catch {
+          return false
+        }
+      })
+  } catch (err) {
+    console.error('[sounds] failed to read sounds dir:', err)
+  }
+
+  const known = new Set(store.sounds.map((s) => s.fileName))
+  let changed = false
+  for (const fileName of files) {
+    if (!known.has(fileName)) {
+      store.sounds.push({
+        id: randomUUID(),
+        fileName,
+        alias: defaultAlias(fileName),
+        emoji: null,
+        imagePath: null,
+        relativePath: `sounds/${fileName}`
+      })
+      changed = true
+    }
+  }
+  if (changed) setSounds(store.sounds)
+
+  return store.sounds.map(toInfo)
+}
+
+/**
+ * Pick a filename that does not collide with anything already in the sounds
+ * folder: duplicates get a -1, -2, … suffix before the extension (spec §6).
+ */
+function dedupeFileName(original: string): string {
+  const soundsDir = getSoundsDir()
+  const ext = path.extname(original)
+  const base = path.basename(original, ext)
+  let candidate = `${base}${ext}`
+  for (let i = 1; fs.existsSync(path.join(soundsDir, candidate)); i++) {
+    candidate = `${base}-${i}${ext}`
+  }
+  return candidate
+}
+
+/**
+ * Copy already-validated files into the sounds folder and register them.
+ * Decode validation happens in the renderer *before* this is called (only the
+ * renderer has Web Audio), so a file that won't decode is never half-added.
+ * Extension and readability are still enforced here as the authority.
+ */
+export async function importSounds(paths: string[]): Promise<ImportResult> {
+  const result: ImportResult = { imported: [], rejected: [] }
+  const store = getStore()
+
+  for (const sourcePath of paths) {
+    const name = path.basename(sourcePath)
+    if (!hasSupportedExtension(name)) {
+      result.rejected.push({ path: sourcePath, reason: 'Only .mp3 and .wav files are supported.' })
+      continue
+    }
+    try {
+      const targetName = dedupeFileName(name)
+      await fsp.copyFile(sourcePath, path.join(getSoundsDir(), targetName))
+      const meta: SoundMeta = {
+        id: randomUUID(),
+        fileName: targetName,
+        alias: defaultAlias(targetName),
+        emoji: null,
+        imagePath: null,
+        relativePath: `sounds/${targetName}`
+      }
+      store.sounds.push(meta)
+      result.imported.push({ path: sourcePath, sound: toInfo(meta) })
+    } catch (err) {
+      result.rejected.push({
+        path: sourcePath,
+        reason: `Could not copy file: ${err instanceof Error ? err.message : String(err)}`
+      })
+    }
+  }
+
+  if (result.imported.length > 0) setSounds(store.sounds)
+  return result
+}
+
+/** Read a registered sound's bytes for decoding in the renderer (never file:// URLs). */
+export async function readSoundFile(id: string): Promise<ArrayBuffer | null> {
+  const meta = getStore().sounds.find((s) => s.id === id)
+  if (!meta) return null
+  try {
+    const buf = await fsp.readFile(soundPath(meta))
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+  } catch {
+    return null
+  }
+}
+
+/** Read an arbitrary local file (import candidates) for decode validation. */
+export async function readExternalFile(filePath: string): Promise<ArrayBuffer | null> {
+  try {
+    const buf = await fsp.readFile(filePath)
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Remove a sound: drop its entry, bindings pointing at it, and (if present)
+ * its copied file in the sounds folder — otherwise the next scan would
+ * immediately re-add it as a new entry.
+ */
+export function removeSound(id: string): SoundInfo[] {
+  const store = getStore()
+  const meta = store.sounds.find((s) => s.id === id)
+  if (meta) {
+    try {
+      fs.rmSync(soundPath(meta), { force: true })
+    } catch (err) {
+      console.error('[sounds] failed to delete file for removed sound:', err)
+    }
+  }
+  store.sounds = store.sounds.filter((s) => s.id !== id)
+  for (const [key, soundId] of Object.entries(store.bindings)) {
+    if (soundId === id) delete store.bindings[key]
+  }
+  setSounds(store.sounds)
+  return store.sounds.map(toInfo)
+}
+
+/**
+ * Relink a missing sound to a new file: copy the (renderer-validated) file
+ * into the sounds folder and point the existing entry — keeping its id, alias
+ * and bindings — at it.
+ */
+export async function relinkSound(id: string, newPath: string): Promise<SoundInfo | null> {
+  const store = getStore()
+  const meta = store.sounds.find((s) => s.id === id)
+  if (!meta) return null
+  const name = path.basename(newPath)
+  if (!hasSupportedExtension(name)) return null
+  const targetName = dedupeFileName(name)
+  await fsp.copyFile(newPath, path.join(getSoundsDir(), targetName))
+  meta.fileName = targetName
+  meta.relativePath = `sounds/${targetName}`
+  setSounds(store.sounds)
+  return toInfo(meta)
+}
+
+/** Patch alias/emoji/imagePath for a sound. */
+export function updateSoundMeta(
+  id: string,
+  patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath'>>
+): SoundInfo | null {
+  const store = getStore()
+  const meta = store.sounds.find((s) => s.id === id)
+  if (!meta) return null
+  if (typeof patch.alias === 'string' && patch.alias.trim().length > 0) {
+    meta.alias = patch.alias.trim()
+  }
+  if (patch.emoji !== undefined) meta.emoji = patch.emoji
+  if (patch.imagePath !== undefined) meta.imagePath = patch.imagePath
+  setSounds(store.sounds)
+  return toInfo(meta)
+}

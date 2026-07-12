@@ -1,0 +1,12 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+*.tsbuildinfo
+
+# Dev-mode runtime data lives in /data (packaged builds use userData).
+# Only the empty sounds folder marker is committed.
+data/soundboard.json
+data/sounds/*
+!data/sounds/.gitkeep
