@@ -394,10 +394,42 @@ input[type='range'] {
   text-overflow: ellipsis;
 }
 
-.emoji-input {
-  width: 58px;
-  text-align: center;
+.row-volume {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.row-volume input[type='range'] {
+  width: 92px;
+}
+
+.row-volume-value {
+  width: 40px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.emoji-btn {
+  width: 58px;
+  flex-shrink: 0;
+  padding: 5px 0;
+  text-align: center;
+  font-size: 16px;
+  background: var(--bg-inset);
+}
+
+.emoji-btn.unset {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.emoji-btn.unset:hover {
+  filter: none;
+  opacity: 1;
 }
 
 .badge {
@@ -430,6 +462,160 @@ input[type='range'] {
 .row-actions .danger:hover {
   border-color: var(--red);
   color: var(--red);
+}
+
+/* ---------------------------------------------------- overview (all slots) */
+
+/* Fill mode for the content area: no scrolling, children flex to fit. */
+.content-fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 16px;
+}
+
+.overview-page {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.ov-layers {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 1.2cqmin;
+}
+
+/* Panel grid shape by how many layers actually have bindings (landscape). */
+.ov-layers.ov-n1 { grid-template: 1fr / 1fr; }
+.ov-layers.ov-n2 { grid-template: 1fr / repeat(2, 1fr); }
+.ov-layers.ov-n3 { grid-template: 1fr / repeat(3, 1fr); }
+.ov-layers.ov-n4 { grid-template: repeat(2, 1fr) / repeat(2, 1fr); }
+.ov-layers.ov-n5,
+.ov-layers.ov-n6 { grid-template: repeat(2, 1fr) / repeat(3, 1fr); }
+.ov-layers.ov-n7,
+.ov-layers.ov-n8 { grid-template: repeat(2, 1fr) / repeat(4, 1fr); }
+
+@container (orientation: portrait) {
+  .ov-layers.ov-n2 { grid-template: repeat(2, 1fr) / 1fr; }
+  .ov-layers.ov-n3 { grid-template: repeat(3, 1fr) / 1fr; }
+  .ov-layers.ov-n5,
+  .ov-layers.ov-n6 { grid-template: repeat(3, 1fr) / repeat(2, 1fr); }
+  .ov-layers.ov-n7,
+  .ov-layers.ov-n8 { grid-template: repeat(4, 1fr) / repeat(2, 1fr); }
+}
+
+/*
+ * Each panel is its own size container: everything inside is sized in
+ * panel-relative cqmin, so hiding unused layers automatically makes the
+ * remaining panels' art and text bigger, not just their boxes.
+ * (Properties on .ov-layer itself still resolve against the board.)
+ */
+.ov-layer {
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 1.2cqmin;
+  padding: 1cqmin;
+}
+
+.ov-layer h3 {
+  margin: 0 0 2cqmin;
+  text-align: center;
+  font-size: clamp(10px, 5cqmin, 38px);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+
+.ov-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 2.5cqmin;
+}
+
+.ov-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2cqmin;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 3cqmin;
+  padding: 4.5cqmin 2cqmin 2cqmin;
+}
+
+.ov-cell.empty {
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+.ov-cell.playing {
+  background: #232c4d;
+  border-color: var(--accent);
+  box-shadow: 0 0 4cqmin rgba(108, 140, 255, 0.5);
+}
+
+.ov-cell.broken {
+  border-color: rgba(248, 113, 113, 0.55);
+  border-style: dashed;
+}
+
+.ov-num {
+  position: absolute;
+  top: 1cqmin;
+  left: 2cqmin;
+  font-size: clamp(8px, 4cqmin, 26px);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-warn {
+  position: absolute;
+  top: 0.8cqmin;
+  right: 1.8cqmin;
+  font-size: clamp(8px, 4cqmin, 26px);
+}
+
+.ov-art-emoji {
+  font-size: clamp(13px, 11cqmin, 150px);
+  line-height: 1.15;
+}
+
+.ov-art {
+  width: 14cqmin;
+  height: 14cqmin;
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 2cqmin;
+  object-fit: cover;
+}
+
+.ov-alias {
+  max-width: 100%;
+  font-size: clamp(9px, 4.5cqmin, 42px);
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
 }
 
 /* ------------------------------------------------------- soundboard page */
@@ -747,6 +933,84 @@ input[type='range'] {
 .assign-clear {
   border-color: rgba(248, 113, 113, 0.4);
   color: var(--red);
+}
+
+/* --------------------------------------------------------- emoji picker */
+
+.emoji-picker {
+  width: 460px;
+}
+
+.emoji-cats {
+  display: flex;
+  gap: 2px;
+}
+
+.emoji-cat {
+  flex: 1;
+  padding: 4px 0;
+  font-size: 16px;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.emoji-cat:not(.on) {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.emoji-cat:hover {
+  filter: none;
+  opacity: 1;
+  border-color: var(--border);
+}
+
+.emoji-cat.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.emoji-grid {
+  overflow-y: auto;
+  min-height: 120px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 2px;
+  align-content: start;
+}
+
+.emoji-cell {
+  padding: 4px 0;
+  font-size: 20px;
+  line-height: 1.4;
+  text-align: center;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.emoji-cell:hover {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+.emoji-cell.current {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.emoji-no-match {
+  grid-column: 1 / -1;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.emoji-use-custom {
+  padding: 4px 10px;
+  font-size: 12.5px;
 }
 
 /* ------------------------------------------------------- feedback warning */

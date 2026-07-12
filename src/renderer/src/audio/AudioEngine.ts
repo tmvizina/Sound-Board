@@ -6,9 +6,9 @@ import type { Settings } from '../../../shared/types'
  *
  * Graph:
  *   micSource ─┬─▶ inputAnalyser                     (input meter, pre-gain)
- *              └─▶ micGain ─▶ micMute ──────────┐
- *                                               ├─▶ mixBus ─▶ masterGain ─▶ outputAnalyser ─▶ ctx.destination
- *   clipSource(s) ─▶ clipFade ─▶ sbGain ────────┘             (sink = selected output device)
+ *              └─▶ micGain ─▶ micMute ──────────────────┐
+ *                                                       ├─▶ mixBus ─▶ masterGain ─▶ outputAnalyser ─▶ ctx.destination
+ *   clipSource(s) ─▶ clipFade ─▶ clipVolume ─▶ sbGain ──┘             (sink = selected output device)
  *
  * micGain is the gain slider; micMute is a separate GainNode toggled 1/0 so
  * mute and gain never fight over the same value.
@@ -43,6 +43,8 @@ type Listener<K extends EngineEventName> = (payload: EngineEventMap[K]) => void
 interface ActiveClip {
   source: AudioBufferSourceNode
   fade: GainNode
+  /** Per-sound volume stage, driven by setSoundVolume (0–2). */
+  volume: GainNode
 }
 
 /** AudioContext.setSinkId exists in Chromium 110+; TS dom lib may lag. */
@@ -79,6 +81,8 @@ export class AudioEngine {
 
   private buffers = new Map<string, AudioBuffer>()
   private active = new Map<string, ActiveClip>()
+  /** Per-sound volume (SoundMeta.volume), applied to every play of that sound. */
+  private soundVolumes = new Map<string, number>()
 
   private selectedInputDeviceId = 'default'
   private selectedOutputDeviceId = 'default'
@@ -435,6 +439,16 @@ export class AudioEngine {
     this.rampGain(this.micMute.gain, muted ? 0 : 1)
   }
 
+  /**
+   * Per-sound volume (0–2). Applies to future plays of this sound and ramps
+   * any currently playing instance live, so slider drags are audible.
+   */
+  setSoundVolume(soundId: string, volume: number): void {
+    this.soundVolumes.set(soundId, volume)
+    const clip = this.active.get(soundId)
+    if (clip) this.rampGain(clip.volume.gain, volume)
+  }
+
   async setLocalMonitorEnabled(enabled: boolean): Promise<void> {
     this.monitorEnabled = enabled
     if (enabled) {
@@ -493,6 +507,7 @@ export class AudioEngine {
   evictSound(soundId: string): void {
     this.stop(soundId)
     this.buffers.delete(soundId)
+    this.soundVolumes.delete(soundId)
   }
 
   getDuration(soundId: string): number | null {
@@ -513,10 +528,13 @@ export class AudioEngine {
     const source = this.ctx.createBufferSource()
     source.buffer = buffer
     const fade = this.ctx.createGain()
+    const volume = this.ctx.createGain()
+    volume.gain.value = this.soundVolumes.get(soundId) ?? 1
     source.connect(fade)
-    fade.connect(this.sbGain)
+    fade.connect(volume)
+    volume.connect(this.sbGain)
 
-    const clip: ActiveClip = { source, fade }
+    const clip: ActiveClip = { source, fade, volume }
     this.active.set(soundId, clip)
 
     source.onended = () => {
@@ -528,6 +546,7 @@ export class AudioEngine {
       }
       try {
         fade.disconnect()
+        volume.disconnect()
       } catch {
         /* already disconnected */
       }

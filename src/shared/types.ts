@@ -11,6 +11,17 @@ export interface SoundMeta {
   emoji: string | null
   imagePath: string | null
   relativePath: string
+  /** Per-sound playback gain, 0–2 (0%–200%). 1 = unity. */
+  volume: number
+}
+
+export const MAX_SOUND_VOLUME = 2
+
+/** Coerce a persisted/patched per-sound volume into the valid 0–2 range. */
+export function clampSoundVolume(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(MAX_SOUND_VOLUME, Math.max(0, value))
+    : 1
 }
 
 /** A sound as reported by a scan: persisted metadata plus its on-disk state. */
@@ -61,6 +72,13 @@ export interface HotkeyRegistrationResult {
   unavailable: string[]
   /** Whether the reserved Stop All combo (Ctrl+Alt+num0) registered. */
   stopAllRegistered: boolean
+  /**
+   * Navigation-key accelerators registered as stand-ins for Shift-layer
+   * bindings (Windows delivers NumLock-on Shift+numpad presses as navigation
+   * keys with Shift stripped). These keys are consumed system-wide while
+   * registered, so the UI tells the user which ones are captured.
+   */
+  shiftNavCaptures: string[]
 }
 
 /** Sent by main over 'hotkey:triggered' when the reserved Stop All combo fires. */

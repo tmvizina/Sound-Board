@@ -33,10 +33,13 @@ const selfTest = process.env.SOUNDBOARD_SELFTEST === '1' || process.argv.include
 /**
  * Screenshot mode (dev tooling): SOUNDBOARD_SCREENSHOT=<path.png> captures
  * the window a few seconds after load and exits. SOUNDBOARD_PAGE picks the
- * page the renderer opens on. Used for automated UI verification.
+ * page the renderer opens on, and SOUNDBOARD_CLICK=<css selector> clicks an
+ * element before capturing (e.g. to open a modal). Used for automated UI
+ * verification.
  */
 const screenshotPath = process.env.SOUNDBOARD_SCREENSHOT || null
 const initialPage = process.env.SOUNDBOARD_PAGE || null
+const screenshotClick = process.env.SOUNDBOARD_CLICK || null
 
 let mainWindow: BrowserWindow | null = null
 
@@ -98,6 +101,12 @@ function createWindow(): void {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         try {
+          if (screenshotClick) {
+            await win.webContents.executeJavaScript(
+              `document.querySelector(${JSON.stringify(screenshotClick)})?.click()`
+            )
+            await new Promise((resolve) => setTimeout(resolve, 600))
+          }
           const image = await win.webContents.capturePage()
           await fsp.writeFile(screenshotPath, image.toPNG())
           console.log(`SCREENSHOT_SAVED ${screenshotPath}`)

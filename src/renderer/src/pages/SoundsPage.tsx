@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { audioEngine } from '../audio/engine'
 import { SoundThumb } from '../components/SoundThumb'
+import { EmojiPicker } from '../components/EmojiPicker'
 import type { SoundInfo } from '../../../shared/types'
 
 /**
@@ -85,6 +86,7 @@ function SoundRow({ sound }: { sound: SoundInfo }): React.JSX.Element {
     bindings
   } = useAppState()
 
+  const [pickingEmoji, setPickingEmoji] = useState(false)
   const broken = sound.missing || undecodable.has(sound.id)
   const playing = playingSoundIds.has(sound.id)
   const duration = audioEngine.getDuration(sound.id)
@@ -117,13 +119,37 @@ function SoundRow({ sound }: { sound: SoundInfo }): React.JSX.Element {
         </span>
       </div>
 
-      <CommitInput
-        className="emoji-input"
-        value={sound.emoji ?? ''}
-        placeholder="😀"
-        maxLength={4}
-        onCommit={(v) => void updateSoundMeta(sound.id, { emoji: v.trim() === '' ? null : v.trim() })}
-      />
+      <div className="row-volume" title="Volume (double-click to reset to 100%)">
+        <input
+          type="range"
+          min={0}
+          max={2}
+          step={0.01}
+          value={sound.volume}
+          disabled={broken}
+          onChange={(e) => void updateSoundMeta(sound.id, { volume: Number(e.target.value) })}
+          onDoubleClick={() => void updateSoundMeta(sound.id, { volume: 1 })}
+        />
+        <span className="row-volume-value">{Math.round(sound.volume * 100)}%</span>
+      </div>
+
+      <button
+        className={`emoji-btn ${sound.emoji ? '' : 'unset'}`}
+        title="Choose emoji"
+        onClick={() => setPickingEmoji(true)}
+      >
+        {sound.emoji ?? '😀'}
+      </button>
+      {pickingEmoji && (
+        <EmojiPicker
+          current={sound.emoji}
+          onPick={(emoji) => {
+            void updateSoundMeta(sound.id, { emoji })
+            setPickingEmoji(false)
+          }}
+          onClose={() => setPickingEmoji(false)}
+        />
+      )}
 
       {sound.missing && <span className="badge badge-missing">file missing</span>}
       {!sound.missing && undecodable.has(sound.id) && (

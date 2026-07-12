@@ -3,13 +3,15 @@ import { AppStateProvider } from './state/AppState'
 import { SettingsPage } from './pages/SettingsPage'
 import { SoundsPage } from './pages/SoundsPage'
 import { SoundboardPage } from './pages/SoundboardPage'
+import { OverviewPage } from './pages/OverviewPage'
 import { Toasts } from './components/Toasts'
 import { FeedbackWarning } from './components/FeedbackWarning'
 
-type Page = 'soundboard' | 'sounds' | 'settings'
+type Page = 'soundboard' | 'overview' | 'sounds' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: string }> = [
   { id: 'soundboard', label: 'Soundboard', icon: '🎛️' },
+  { id: 'overview', label: 'All slots', icon: '🗺️' },
   { id: 'sounds', label: 'Sounds', icon: '📚' },
   { id: 'settings', label: 'Audio settings', icon: '🎚️' }
 ]
@@ -43,9 +45,12 @@ function Shell({ initialPage }: { initialPage: Page }): React.JSX.Element {
           </button>
         ))}
       </nav>
-      <main className="content">
+      {/* The overview is a fill-the-box wall view: flex column, no scrolling,
+          so the 72-slot board absorbs whatever space the banner leaves. */}
+      <main className={`content ${page === 'overview' ? 'content-fill' : ''}`}>
         <FeedbackWarning />
         {page === 'soundboard' && <SoundboardPage />}
+        {page === 'overview' && <OverviewPage />}
         {page === 'sounds' && <SoundsPage />}
         {page === 'settings' && <SettingsPage />}
       </main>

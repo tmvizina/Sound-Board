@@ -33,7 +33,7 @@ const api = {
       ipcRenderer.invoke('sounds:relink', id, newPath),
     updateMeta: (
       id: string,
-      patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath'>>
+      patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath' | 'volume'>>
     ): Promise<SoundInfo | null> => ipcRenderer.invoke('sounds:updateMeta', id, patch),
     pickFiles: (): Promise<string[]> => ipcRenderer.invoke('sounds:pickFiles'),
     pickImage: (id: string): Promise<SoundInfo | null> =>

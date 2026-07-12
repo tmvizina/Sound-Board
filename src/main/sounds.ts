@@ -6,6 +6,7 @@ import {
   type ImportResult,
   type SoundInfo,
   type SoundMeta,
+  clampSoundVolume,
   hasSupportedExtension
 } from '../shared/types'
 import { getDataRoot, getImagesDir, getSoundsDir } from './paths'
@@ -67,7 +68,8 @@ export function scanSounds(): SoundInfo[] {
         alias: defaultAlias(fileName),
         emoji: null,
         imagePath: null,
-        relativePath: `sounds/${fileName}`
+        relativePath: `sounds/${fileName}`,
+        volume: 1
       })
       changed = true
     }
@@ -131,7 +133,8 @@ export async function importSounds(paths: string[]): Promise<ImportResult> {
         alias: defaultAlias(targetName),
         emoji: null,
         imagePath: null,
-        relativePath: `sounds/${targetName}`
+        relativePath: `sounds/${targetName}`,
+        volume: 1
       }
       store.sounds.push(meta)
       result.imported.push({ path: sourcePath, sound: toInfo(meta) })
@@ -231,10 +234,10 @@ export async function relinkSound(id: string, newPath: string): Promise<SoundInf
   return toInfo(meta)
 }
 
-/** Patch alias/emoji/imagePath for a sound. Clearing imagePath deletes the copy. */
+/** Patch alias/emoji/imagePath/volume for a sound. Clearing imagePath deletes the copy. */
 export function updateSoundMeta(
   id: string,
-  patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath'>>
+  patch: Partial<Pick<SoundMeta, 'alias' | 'emoji' | 'imagePath' | 'volume'>>
 ): SoundInfo | null {
   const store = getStore()
   const meta = store.sounds.find((s) => s.id === id)
@@ -243,6 +246,7 @@ export function updateSoundMeta(
     meta.alias = patch.alias.trim()
   }
   if (patch.emoji !== undefined) meta.emoji = patch.emoji
+  if (patch.volume !== undefined) meta.volume = clampSoundVolume(patch.volume)
   if (patch.imagePath !== undefined) {
     if (patch.imagePath === null) deleteImageFile(meta)
     meta.imagePath = patch.imagePath

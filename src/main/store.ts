@@ -6,6 +6,7 @@ import {
   type Bindings,
   type SoundMeta,
   DEFAULT_SETTINGS,
+  clampSoundVolume,
   defaultStore
 } from '../shared/types'
 import { getStorePath } from './paths'
@@ -50,7 +51,8 @@ function normalize(raw: unknown): StoreData {
         emoji: typeof s.emoji === 'string' ? s.emoji : null,
         imagePath: typeof s.imagePath === 'string' ? s.imagePath : null,
         relativePath:
-          typeof s.relativePath === 'string' ? s.relativePath : `sounds/${s.fileName}`
+          typeof s.relativePath === 'string' ? s.relativePath : `sounds/${s.fileName}`,
+        volume: clampSoundVolume(s.volume)
       }))
   }
 

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { SoundInfo } from '../../../shared/types'
 import { getImageUrl } from '../state/imageCache'
 
-/** Small visual for a sound: custom image if set, else emoji, else a note. */
-export function SoundThumb({ sound, size = 34 }: { sound: SoundInfo; size?: number }): React.JSX.Element {
+/** Blob URL for a sound's custom key image, or null while loading / if unset. */
+export function useSoundImageUrl(sound: SoundInfo): string | null {
   const [url, setUrl] = useState<string | null>(null)
 
   useEffect(() => {
@@ -19,6 +19,13 @@ export function SoundThumb({ sound, size = 34 }: { sound: SoundInfo; size?: numb
       alive = false
     }
   }, [sound.id, sound.imagePath])
+
+  return url
+}
+
+/** Small visual for a sound: custom image if set, else emoji, else a note. */
+export function SoundThumb({ sound, size = 34 }: { sound: SoundInfo; size?: number }): React.JSX.Element {
+  const url = useSoundImageUrl(sound)
 
   if (url) {
     return (

@@ -15,6 +15,7 @@ import {
   STOP_ALL_BINDING,
   hasSupportedExtension,
   type Bindings,
+  type HotkeyRegistrationResult,
   type Settings,
   type SoundInfo
 } from '../../../shared/types'
@@ -43,7 +44,7 @@ export interface AppStateValue {
   relinkSound: (id: string) => Promise<void>
   updateSoundMeta: (
     id: string,
-    patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath'>>
+    patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath' | 'volume'>>
   ) => Promise<void>
   pickImage: (id: string) => Promise<void>
 
@@ -117,9 +118,10 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   const hotkeyIssueSigRef = useRef<string | null>(null)
 
   const applyHotkeyResult = useCallback(
-    (result: { registered: string[]; unavailable: string[]; stopAllRegistered: boolean }) => {
+    (result: HotkeyRegistrationResult) => {
       setUnavailableHotkeys(new Set(result.unavailable))
-      const sig = `${[...result.unavailable].sort().join(',')}|${result.stopAllRegistered}`
+      const captures = [...result.shiftNavCaptures].sort()
+      const sig = `${[...result.unavailable].sort().join(',')}|${result.stopAllRegistered}|${captures.join(',')}`
       if (hotkeyIssueSigRef.current === sig) return
       hotkeyIssueSigRef.current = sig
       if (result.unavailable.length > 0) {
@@ -130,6 +132,15 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
       }
       if (!result.stopAllRegistered) {
         notify('warn', 'The global Stop All hotkey (Ctrl+Alt+Num0) is in use by another app.')
+      }
+      if (captures.length > 0) {
+        // Windows delivers Shift+numpad as navigation keys (Shift stripped),
+        // so Shift-layer bindings listen on those instead — which consumes
+        // them system-wide. Be upfront about exactly which keys that is.
+        notify(
+          'info',
+          `Shift-layer keys work via ${captures.join(', ')} — those keys are captured while the app runs.`
+        )
       }
     },
     [notify]
@@ -209,6 +220,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
         // Preload the sound library (spec §3.5): bytes over IPC, decoded once.
         const scanned = await window.soundboard.sounds.scan()
         setSounds(scanned)
+        for (const s of scanned) audioEngine.setSoundVolume(s.id, s.volume)
         const bad = new Set<string>()
         await Promise.all(
           scanned
@@ -482,7 +494,10 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   )
 
   const updateSoundMeta = useCallback(
-    async (id: string, patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath'>>) => {
+    async (id: string, patch: Partial<Pick<SoundInfo, 'alias' | 'emoji' | 'imagePath' | 'volume'>>) => {
+      // Volume is applied to the engine before the IPC round-trip so slider
+      // drags are heard immediately; main clamps to the same 0–2 range.
+      if (patch.volume !== undefined) audioEngine.setSoundVolume(id, patch.volume)
       const updated = await window.soundboard.sounds.updateMeta(id, patch)
       if (patch.imagePath === null) invalidateImages(id)
       if (updated) setSounds((prev) => prev.map((s) => (s.id === id ? updated : s)))
