@@ -155,17 +155,40 @@ export class AudioEngine {
 
     // Start the mic first: device *labels* only populate after a successful
     // getUserMedia call (spec §3.4), so enumeration waits for capture.
+    // A persisted device that has since vanished falls back to the default
+    // rather than leaving the app silent (spec §3.6).
     try {
       await this.startMic(this.selectedInputDeviceId)
     } catch (err) {
-      this.emit('micError', { message: describeMicError(err) })
+      if (this.selectedInputDeviceId !== 'default') {
+        this.selectedInputDeviceId = 'default'
+        try {
+          await this.startMic('default')
+          this.emit('inputFallback', {
+            message: 'The saved microphone is unavailable — using the default microphone.'
+          })
+        } catch (err2) {
+          this.emit('micError', { message: describeMicError(err2) })
+        }
+      } else {
+        this.emit('micError', { message: describeMicError(err) })
+      }
     }
 
     try {
       await this.applyOutputDevice(this.selectedOutputDeviceId)
     } catch {
-      // applyOutputDevice already fell back internally; selection stays default.
-      this.selectedOutputDeviceId = 'default'
+      if (this.selectedOutputDeviceId !== 'default') {
+        this.selectedOutputDeviceId = 'default'
+        try {
+          await this.applyOutputDevice('default')
+        } catch {
+          /* context default remains active */
+        }
+        this.emit('outputFallback', {
+          message: 'The saved output device is unavailable — using the system default output.'
+        })
+      }
     }
 
     await this.setLocalMonitorEnabled(settings.localMonitorEnabled)

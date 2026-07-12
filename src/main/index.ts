@@ -28,6 +28,14 @@ import {
  */
 const selfTest = process.env.SOUNDBOARD_SELFTEST === '1' || process.argv.includes('--selftest')
 
+/**
+ * Screenshot mode (dev tooling): SOUNDBOARD_SCREENSHOT=<path.png> captures
+ * the window a few seconds after load and exits. SOUNDBOARD_PAGE picks the
+ * page the renderer opens on. Used for automated UI verification.
+ */
+const screenshotPath = process.env.SOUNDBOARD_SCREENSHOT || null
+const initialPage = process.env.SOUNDBOARD_PAGE || null
+
 let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
@@ -62,6 +70,22 @@ function createWindow(): void {
     // Relay renderer console to stdout so the self-test transcript is visible.
     mainWindow.webContents.on('console-message', (event) => {
       console.log(`[renderer] ${event.message}`)
+    })
+  }
+
+  if (screenshotPath) {
+    const win = mainWindow
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          const image = await win.webContents.capturePage()
+          await fsp.writeFile(screenshotPath, image.toPNG())
+          console.log(`SCREENSHOT_SAVED ${screenshotPath}`)
+        } catch (err) {
+          console.error('screenshot failed:', err)
+        }
+        app.exit(0)
+      }, 3500)
     })
   }
 
@@ -107,7 +131,7 @@ function registerIpc(): void {
     const buf = await fsp.readFile(getTestClipPath())
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
   })
-  ipcMain.handle('app:getLaunchFlags', () => ({ selfTest }))
+  ipcMain.handle('app:getLaunchFlags', () => ({ selfTest, initialPage }))
 
   // Self-test result sink: print a machine-readable report and exit with a
   // meaningful code so scripts/run-selftest.mjs can gate on it.

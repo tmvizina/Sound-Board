@@ -13,7 +13,7 @@ async function boot(): Promise<void> {
   }
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <App initialPage={flags.initialPage} />
     </React.StrictMode>
   )
 }

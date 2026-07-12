@@ -57,7 +57,7 @@ const api = {
 
   app: {
     readTestClip: (): Promise<ArrayBuffer> => ipcRenderer.invoke('app:readTestClip'),
-    getLaunchFlags: (): Promise<{ selfTest: boolean }> =>
+    getLaunchFlags: (): Promise<{ selfTest: boolean; initialPage: string | null }> =>
       ipcRenderer.invoke('app:getLaunchFlags'),
     selfTestReport: (report: { ok: boolean; results: unknown }): void =>
       ipcRenderer.send('app:selfTestReport', report)
