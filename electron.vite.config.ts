@@ -18,6 +18,17 @@ export default defineConfig({
     }
   },
   renderer: {
-    plugins: [react()]
+    plugins: [
+      react(),
+      {
+        // The ws://localhost:* connect-src exists only for Vite HMR; strip it
+        // from the CSP in production builds.
+        name: 'strip-dev-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(' ws://localhost:*', '')
+        }
+      }
+    ]
   }
 })

@@ -28,18 +28,9 @@ export function SoundsPage(): React.JSX.Element {
     [importPaths]
   )
 
-  useEffect(() => {
-    // Without cancelling dragover at the document level, Chromium navigates
-    // to the dropped file instead of firing our drop handler.
-    const cancel = (e: DragEvent): void => e.preventDefault()
-    document.addEventListener('dragover', cancel)
-    document.addEventListener('drop', cancel)
-    return () => {
-      document.removeEventListener('dragover', cancel)
-      document.removeEventListener('drop', cancel)
-    }
-  }, [])
-
+  // Document-level dragover/drop are cancelled app-wide in AppState so a
+  // stray drop can never navigate the window; this page only tracks the
+  // overlay state and handles the actual import drop.
   return (
     <div
       className={`page dropzone ${dragging ? 'dragging' : ''}`}
@@ -48,7 +39,10 @@ export function SoundsPage(): React.JSX.Element {
         setDragging(true)
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDragging(false)
+        // Only clear when the drag truly leaves the page (relatedTarget is
+        // outside it, or null when leaving the window) — moving between
+        // child elements also fires dragleave and must not hide the overlay.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
       }}
       onDrop={onDrop}
     >
@@ -113,6 +107,7 @@ function SoundRow({ sound }: { sound: SoundInfo }): React.JSX.Element {
         <CommitInput
           value={sound.alias}
           placeholder="Alias"
+          allowEmpty={false}
           onCommit={(v) => void updateSoundMeta(sound.id, { alias: v })}
         />
         <span className="row-filename" title={sound.relativePath}>
@@ -171,18 +166,26 @@ function CommitInput({
   onCommit,
   placeholder,
   maxLength,
-  className
+  className,
+  allowEmpty = true
 }: {
   value: string
   onCommit: (value: string) => void
   placeholder?: string
   maxLength?: number
   className?: string
+  allowEmpty?: boolean
 }): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
 
   const commit = (): void => {
+    // A cleared alias is rejected by main (which keeps the old value), so
+    // revert the field instead of leaving it showing stale empty text.
+    if (!allowEmpty && draft.trim() === '') {
+      setDraft(value)
+      return
+    }
     if (draft !== value) onCommit(draft)
   }
 

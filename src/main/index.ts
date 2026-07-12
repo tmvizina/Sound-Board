@@ -54,9 +54,11 @@ function createWindow(): void {
       preload: path.join(__dirname, '../preload/index.js'),
       // Security defaults (spec §1): isolated renderer, no Node in the page,
       // everything goes through the typed contextBridge API in the preload.
+      // The preload only uses ipcRenderer/contextBridge/webUtils, all of
+      // which work in a sandboxed preload, so the Chromium sandbox stays on.
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   })
 
@@ -66,6 +68,22 @@ function createWindow(): void {
     // Never open new Electron windows; external links go to the OS browser.
     if (url.startsWith('https://')) shell.openExternal(url)
     return { action: 'deny' }
+  })
+
+  // A file dropped outside the Sounds page dropzone must never navigate the
+  // window off the app (the renderer also cancels drops; this is the backstop).
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.ELECTRON_RENDERER_URL
+    if (!app.isPackaged && devUrl && url.startsWith(devUrl)) return
+    event.preventDefault()
+  })
+
+  // If the renderer crashes or is killed, its global shortcuts would stay
+  // registered and consumed system-wide while doing nothing — release them.
+  // The renderer re-registers on its next boot.
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[main] renderer gone:', details.reason)
+    releaseHotkeys()
   })
 
   if (selfTest) {

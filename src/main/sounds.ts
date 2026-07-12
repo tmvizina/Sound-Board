@@ -54,10 +54,13 @@ export function scanSounds(): SoundInfo[] {
     console.error('[sounds] failed to read sounds dir:', err)
   }
 
-  const known = new Set(store.sounds.map((s) => s.fileName))
+  // Windows filesystems are case-insensitive: "Horn.mp3" and "horn.mp3" are
+  // the same file, so reconcile case-insensitively or a case rename would
+  // create a duplicate entry.
+  const known = new Set(store.sounds.map((s) => s.fileName.toLowerCase()))
   let changed = false
   for (const fileName of files) {
-    if (!known.has(fileName)) {
+    if (!known.has(fileName.toLowerCase())) {
       store.sounds.push({
         id: randomUUID(),
         fileName,
@@ -76,14 +79,28 @@ export function scanSounds(): SoundInfo[] {
 
 /**
  * Pick a filename that does not collide with anything already in the sounds
- * folder: duplicates get a -1, -2, … suffix before the extension (spec §6).
+ * folder OR registered in the store: duplicates get a -1, -2, … suffix before
+ * the extension (spec §6). Store entries count even when their file is
+ * missing — otherwise an import could adopt a missing sound's fileName, the
+ * two entries would share one physical file, and removing either would
+ * delete the other's audio. Comparison is case-insensitive (Windows FS).
+ * excludeId lets relink reclaim the entry's own original name.
  */
-function dedupeFileName(original: string): string {
+function dedupeFileName(original: string, excludeId?: string): string {
   const soundsDir = getSoundsDir()
+  const taken = new Set(
+    getStore()
+      .sounds.filter((s) => s.id !== excludeId)
+      .map((s) => s.fileName.toLowerCase())
+  )
   const ext = path.extname(original)
   const base = path.basename(original, ext)
   let candidate = `${base}${ext}`
-  for (let i = 1; fs.existsSync(path.join(soundsDir, candidate)); i++) {
+  for (
+    let i = 1;
+    taken.has(candidate.toLowerCase()) || fs.existsSync(path.join(soundsDir, candidate));
+    i++
+  ) {
     candidate = `${base}-${i}${ext}`
   }
   return candidate
@@ -142,9 +159,19 @@ export async function readSoundFile(id: string): Promise<ArrayBuffer | null> {
   }
 }
 
-/** Read an arbitrary local file (import candidates) for decode validation. */
+/** Sanity cap for import candidates; nothing legitimate is this large. */
+const MAX_IMPORT_BYTES = 200 * 1024 * 1024
+
+/**
+ * Read a local file (import/relink candidate) for decode validation in the
+ * renderer. Bounded to supported audio extensions and a size cap — this is
+ * the only IPC that reads outside the data directory.
+ */
 export async function readExternalFile(filePath: string): Promise<ArrayBuffer | null> {
   try {
+    if (!hasSupportedExtension(path.basename(filePath))) return null
+    const stat = await fsp.stat(filePath)
+    if (!stat.isFile() || stat.size > MAX_IMPORT_BYTES) return null
     const buf = await fsp.readFile(filePath)
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
   } catch {
@@ -196,7 +223,7 @@ export async function relinkSound(id: string, newPath: string): Promise<SoundInf
   if (!meta) return null
   const name = path.basename(newPath)
   if (!hasSupportedExtension(name)) return null
-  const targetName = dedupeFileName(name)
+  const targetName = dedupeFileName(name, id)
   await fsp.copyFile(newPath, path.join(getSoundsDir(), targetName))
   meta.fileName = targetName
   meta.relativePath = `sounds/${targetName}`

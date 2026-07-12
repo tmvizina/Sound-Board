@@ -146,15 +146,23 @@ function MicTest({ muted }: { muted: boolean }): React.JSX.Element {
 
   useEffect(() => {
     if (!running) return
+    // A muted mic can never be in the mix — fail fast instead of latching a
+    // false PASS off a playing clip's output level.
+    if (muted) {
+      setVerdict('fail')
+      setRunning(false)
+      return
+    }
     setVerdict('listening')
-    let inputSeen = false
-    let outputSeen = false
     let raf = 0
     const deadline = performance.now() + 8000
     const tick = (): void => {
-      if (audioEngine.getInputLevel().rms > 0.02) inputSeen = true
-      if (audioEngine.getOutputLevel().rms > 0.015) outputSeen = true
-      if (inputSeen && outputSeen) {
+      // Require input AND output activity in the same frame: voice reaches
+      // the output analyser within a couple of ms, so a genuine pass shows
+      // both at once. Independent latching could pass on a clip + muted path.
+      const inputActive = audioEngine.getInputLevel().rms > 0.02
+      const outputActive = audioEngine.getOutputLevel().rms > 0.015
+      if (inputActive && outputActive) {
         setVerdict('pass')
         setRunning(false)
         return
@@ -168,7 +176,7 @@ function MicTest({ muted }: { muted: boolean }): React.JSX.Element {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [running])
+  }, [running, muted])
 
   const start = useCallback(() => {
     window.clearTimeout(timerRef.current)
@@ -182,7 +190,7 @@ function MicTest({ muted }: { muted: boolean }): React.JSX.Element {
       </button>
       <span className="hint">
         {verdict === 'idle' && 'Checks that your live voice reaches the mix.'}
-        {verdict === 'listening' && 'Speak into your microphone…'}
+        {verdict === 'listening' && 'Speak into your microphone… (stop clips for a clean result)'}
         {verdict === 'pass' && (
           <strong style={{ color: 'var(--green)' }}>PASS — your voice is in the mix ✓</strong>
         )}

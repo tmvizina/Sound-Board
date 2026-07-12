@@ -92,10 +92,22 @@ export function loadStore(): StoreData {
     // parse and silently reset the store to defaults.
     const raw = fs.readFileSync(storePath, 'utf8').replace(/^﻿/, '')
     cache = normalize(JSON.parse(raw))
-  } catch {
-    // Missing or unreadable file: start from defaults and create the file
-    // immediately so dataRoot/soundboard.json exists after first launch.
+  } catch (err) {
     cache = defaultStore()
+    // Distinguish "no file yet" (first launch — just create it) from an
+    // existing-but-unreadable file (e.g. a typo from a hand edit): never
+    // destroy the user's bindings without keeping a backup they can fix.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      try {
+        const backupPath = `${storePath}.corrupt-${Date.now()}`
+        fs.copyFileSync(storePath, backupPath)
+        console.error(
+          `[store] soundboard.json was unreadable (${err}); backed it up to ${backupPath} and reset to defaults`
+        )
+      } catch {
+        /* nothing to back up */
+      }
+    }
     writeNow()
   }
   return cache

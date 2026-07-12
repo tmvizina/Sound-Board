@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useAppState } from '../state/AppState'
+import { isTypingTarget, useAppState } from '../state/AppState'
 import { Keycap } from '../components/Keycap'
 import { LayerBar, layerLabel } from '../components/LayerBar'
 import { SoundThumb } from '../components/SoundThumb'
@@ -150,11 +150,7 @@ function AssignMenu({
   // focus isn't in another text field when the menu unmounts.
   useEffect(() => {
     return () => {
-      const el = document.activeElement
-      const typing =
-        el instanceof HTMLElement &&
-        (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
-      if (!typing) void window.soundboard.hotkeys.resume()
+      if (!isTypingTarget(document.activeElement)) void window.soundboard.hotkeys.resume()
     }
   }, [])
 
