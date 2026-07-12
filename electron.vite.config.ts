@@ -6,7 +6,10 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/main/index.ts') }
+        input: { index: resolve(__dirname, 'src/main/index.ts') },
+        // Native module: must stay a runtime require so its prebuilt .node
+        // loader resolves from node_modules instead of being inlined.
+        external: ['uiohook-napi']
       }
     }
   },

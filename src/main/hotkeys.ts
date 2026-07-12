@@ -1,4 +1,6 @@
 import { globalShortcut, type BrowserWindow } from 'electron'
+import { createRequire } from 'node:module'
+import type { UiohookKeyboardEvent } from 'uiohook-napi'
 import {
   type HotkeyRegistrationResult,
   type NumpadKey,
@@ -19,60 +21,130 @@ import {
  *   dropped.
  * - Shortcuts fire even when this app's own text fields are focused, so the
  *   renderer suspends registration while an input has focus (suspend/resume).
- * - Shift+numpad is special (see NAV_EQUIVALENT below): Windows strips the
- *   Shift and delivers the key's navigation code, so Shift-layer bindings
- *   additionally register a navigation-key stand-in that maps back to the
- *   same binding.
+ * - Shift layers don't use RegisterHotKey at all — see KP_NAV_TO_PAD below.
  */
+
+const nativeRequire = createRequire(__filename)
 
 /** Reserved: numpad 0 is a utility key, never an assignable sound key. */
 const STOP_ALL_ACCELERATOR = 'Ctrl+Alt+num0'
 
 let targetWindow: BrowserWindow | null = null
 let requestedBindingKeys: string[] = []
+let requestedKeySet = new Set<string>()
 let suspended = false
 let lastResult: HotkeyRegistrationResult = {
   registered: [],
   unavailable: [],
-  stopAllRegistered: false,
-  shiftNavCaptures: []
+  stopAllRegistered: false
 }
 
 /**
- * Navigation equivalents of the numpad digits. Windows legacy behavior: with
- * NumLock ON, holding Shift fake-releases Shift for the keypress and delivers
- * the navigation code instead of the digit — so a "Shift+num7" accelerator
- * can never fire from the keyboard; the OS actually sends a bare Home (or
- * Ctrl+Home when Ctrl is also held, etc.). num5's navigation code (VK_CLEAR)
- * has no Electron accelerator name, so Shift-layer num5 has no stand-in.
+ * Shift layers can't use RegisterHotKey. With NumLock on, Windows converts a
+ * Shift+numpad press into the key's NAVIGATION code and fake-releases Shift
+ * around it (Shift+Num7 arrives as a bare Home), so a "Shift+num7"
+ * accelerator never matches — and registering bare "Home"/"Up"/… as
+ * stand-ins swallows the real navigation keys for every app, because the two
+ * are identical at the virtual-key level. The scancode still tells them
+ * apart: numpad keys are non-extended, dedicated nav/arrow keys are
+ * extended, and the uiohook keyboard listener exposes that distinction as
+ * separate keycodes (numpad variants below vs 0xE0xx for the real keys).
+ *
+ * So Shift layers are resolved here by a low-level listener instead: a
+ * numpad-origin navigation keycode (NumLock on) means Shift is physically
+ * held, and Ctrl/Alt arrive unmangled on the event, which picks the layer.
+ * Unlike RegisterHotKey combos these presses are OBSERVED, not consumed —
+ * the focused app still receives the navigation keystroke.
  */
-const NAV_EQUIVALENT: Record<NumpadKey, string | null> = {
-  1: 'End',
-  2: 'Down',
-  3: 'PageDown',
-  4: 'Left',
-  5: null,
-  6: 'Right',
-  7: 'Home',
-  8: 'Up',
-  9: 'PageUp'
+const KP_NAV_TO_PAD: Record<number, NumpadKey> = {
+  0xee4f: 1, // NumpadEnd
+  0xee50: 2, // NumpadArrowDown
+  0xee51: 3, // NumpadPageDown
+  0xee4b: 4, // NumpadArrowLeft
+  0xe04c: 5, // Clear — VK_CLEAR only ever comes from numpad 5
+  0xee4d: 6, // NumpadArrowRight
+  0xee47: 7, // NumpadHome
+  0xee48: 8, // NumpadArrowUp
+  0xee49: 9 // NumpadPageUp
 }
 
 /**
- * Stand-in accelerator for a Shift-layer binding, with Shift stripped the
- * way Windows strips it: "ctrl+shift+numpad7" → "Ctrl+Home", "shift+numpad8"
- * → "Up". Null for non-Shift layers and for num5.
+ * The digit keycodes of the same physical keys (NumLock on, no Shift). A
+ * held numpad key's autorepeat switches between the two families when Shift
+ * changes mid-hold, so a press that started as 0xEE47 can END as a 0x47
+ * release — held-state must be tracked per pad and cleared by either form.
  */
-function toShiftNavAccelerator(bindingKey: string): string | null {
-  const parsed = parseBindingKey(bindingKey)
-  if (!parsed || parsed.layer === 'none') return null
-  const mods = parsed.layer.split('+')
-  if (!mods.includes('shift')) return null
-  const nav = NAV_EQUIVALENT[parsed.pad]
-  if (!nav) return null
-  const parts = mods.filter((m) => m !== 'shift').map((m) => m.charAt(0).toUpperCase() + m.slice(1))
-  parts.push(nav)
-  return parts.join('+')
+const KP_DIGIT_TO_PAD: Record<number, NumpadKey> = {
+  0x4f: 1,
+  0x50: 2,
+  0x51: 3,
+  0x4b: 4,
+  0x4c: 5,
+  0x4d: 6,
+  0x47: 7,
+  0x48: 8,
+  0x49: 9
+}
+
+type UiohookModule = typeof import('uiohook-napi')
+
+let hookState: 'idle' | 'running' | 'failed' = 'idle'
+let hookInstance: UiohookModule['uIOhook'] | null = null
+let hookHandlersAttached = false
+/** Pads currently held, to fire once per press (autorepeat sends keydowns only). */
+const heldPads = new Set<NumpadKey>()
+
+function onHookKeyDown(e: UiohookKeyboardEvent): void {
+  const pad = KP_NAV_TO_PAD[e.keycode]
+  if (!pad) return
+  const repeat = heldPads.has(pad)
+  heldPads.add(pad)
+  // Once per physical press; respect typing suppression like RegisterHotKey
+  // combos do; stay away from Win-key chords (window management).
+  if (repeat || suspended || e.metaKey) return
+  const layer = `${e.ctrlKey ? 'ctrl+' : ''}shift${e.altKey ? '+alt' : ''}`
+  const bindingKey = `${layer}+numpad${pad}`
+  if (requestedKeySet.has(bindingKey)) send(bindingKey)
+}
+
+function onHookKeyUp(e: UiohookKeyboardEvent): void {
+  const pad = KP_NAV_TO_PAD[e.keycode] ?? KP_DIGIT_TO_PAD[e.keycode]
+  if (pad) heldPads.delete(pad)
+}
+
+/** Start the listener (once). False when the native module can't load/start. */
+function ensureShiftHook(): boolean {
+  if (hookState === 'running') return true
+  if (hookState === 'failed') return false
+  try {
+    // Lazy require: a missing/broken native module must degrade to "Shift
+    // layers unavailable", never block app startup.
+    const { uIOhook } = nativeRequire('uiohook-napi') as UiohookModule
+    if (!hookHandlersAttached) {
+      uIOhook.on('keydown', onHookKeyDown)
+      uIOhook.on('keyup', onHookKeyUp)
+      hookHandlersAttached = true
+    }
+    uIOhook.start()
+    hookInstance = uIOhook
+    hookState = 'running'
+    return true
+  } catch (err) {
+    hookState = 'failed'
+    console.error('[hotkeys] Shift-layer key listener failed — Shift layers disabled:', err)
+    return false
+  }
+}
+
+function stopShiftHook(): void {
+  if (hookState !== 'running') return
+  try {
+    hookInstance?.stop()
+  } catch (err) {
+    console.error('[hotkeys] failed to stop key listener:', err)
+  }
+  hookState = 'idle'
+  heldPads.clear()
 }
 
 export function initHotkeys(win: BrowserWindow): void {
@@ -111,8 +183,7 @@ function applyRegistrations(): HotkeyRegistrationResult {
   const result: HotkeyRegistrationResult = {
     registered: [],
     unavailable: [],
-    stopAllRegistered: false,
-    shiftNavCaptures: []
+    stopAllRegistered: false
   }
   if (suspended) {
     lastResult = result
@@ -120,20 +191,21 @@ function applyRegistrations(): HotkeyRegistrationResult {
   }
 
   for (const key of requestedBindingKeys) {
-    const accelerator = toAccelerator(key)
-    if (!accelerator) {
+    const parsed = parseBindingKey(key)
+    if (!parsed) {
       result.unavailable.push(key)
       continue
     }
-    const primaryOk = tryRegister(accelerator, key)
-    // Shift-layer bindings only ever fire through their navigation stand-in
-    // on real keyboards, so when one exists it decides availability; the
-    // num* form stays registered as a bonus for remapped/exotic setups.
-    const navAlias = toShiftNavAccelerator(key)
-    const navOk = navAlias !== null && tryRegister(navAlias, key)
-    if (navOk) result.shiftNavCaptures.push(navAlias!)
-    const effective = navAlias !== null ? navOk : primaryOk
-    ;(effective ? result.registered : result.unavailable).push(key)
+    // Shift layers are resolved by the low-level listener (KP_NAV_TO_PAD):
+    // RegisterHotKey never sees those presses, so there is nothing to
+    // register — availability is just "is the listener running".
+    if (parsed.layer.includes('shift')) {
+      ;(ensureShiftHook() ? result.registered : result.unavailable).push(key)
+      continue
+    }
+    const accelerator = toAccelerator(key)
+    const ok = accelerator !== null && tryRegister(accelerator, key)
+    ;(ok ? result.registered : result.unavailable).push(key)
   }
 
   try {
@@ -146,7 +218,7 @@ function applyRegistrations(): HotkeyRegistrationResult {
 
   console.log(
     `[hotkeys] registered=[${result.registered.join(' ')}] unavailable=[${result.unavailable.join(' ')}] ` +
-      `navCaptures=[${result.shiftNavCaptures.join(' ')}] stopAll=${result.stopAllRegistered}`
+      `shiftHook=${hookState} stopAll=${result.stopAllRegistered}`
   )
 
   lastResult = result
@@ -156,6 +228,7 @@ function applyRegistrations(): HotkeyRegistrationResult {
 /** Replace the set of bound combos (called whenever bindings change). */
 export function registerBindings(bindingKeys: string[]): HotkeyRegistrationResult {
   requestedBindingKeys = [...new Set(bindingKeys)]
+  requestedKeySet = new Set(requestedBindingKeys)
   return applyRegistrations()
 }
 
@@ -180,4 +253,5 @@ export function getLastResult(): HotkeyRegistrationResult {
 /** Unregister everything (called on app quit). */
 export function releaseHotkeys(): void {
   globalShortcut.unregisterAll()
+  stopShiftHook()
 }

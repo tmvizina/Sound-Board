@@ -62,14 +62,16 @@ or mangle the mix.
   the other layers. **Numpad 0 is reserved**: **Ctrl+Alt+Num0 = Stop All Sounds**, everywhere.
 - **NumLock must be ON** — with it off, Windows sends navigation keys instead of numpad codes
   and shortcuts won't match.
-- **Shift layers work through navigation-key stand-ins.** Windows converts a NumLock-on
-  Shift+numpad press into the key's navigation code with Shift stripped (Shift+Num7 arrives as
-  plain Home, Ctrl+Shift+Num2 as Ctrl+Down, …), so for every bound Shift-layer slot the app
-  also registers that stand-in (1→End, 2→↓, 3→PgDn, 4→←, 6→→, 7→Home, 8→↑, 9→PgUp) and maps it
-  back to the right sound. Two consequences: those navigation keys are **captured system-wide
-  while the app runs** (pressing the real Home key triggers the Shift+Num7 sound too — a toast
-  lists exactly which keys are captured), and **num5 has no Shift-layer stand-in** (its
-  navigation code, Clear, can't be registered), so leave Shift-layer 5 unbound.
+- **Shift layers use a low-level keyboard listener, not RegisterHotKey.** Windows converts a
+  NumLock-on Shift+numpad press into the key's navigation code with Shift stripped (Shift+Num7
+  arrives as a bare Home), which an ordinary global shortcut can never distinguish from the
+  real Home/arrow keys. The app instead listens at scancode level, where numpad keys are
+  distinguishable, and resolves shift[+ctrl][+alt]+numpad presses itself — all nine keys work,
+  including Shift+Num5, and the real navigation/arrow keys are never touched. One behavioral
+  difference: unlike other layers, Shift-layer presses are **observed, not consumed** — the
+  focused application still receives the navigation keystroke (e.g. a game may also see Home
+  while Shift+Num7 plays). Keep NumLock ON: with it off, plain numpad presses produce these
+  same codes and would trigger Shift-layer sounds.
 - While the app is running, **registered combos are consumed system-wide** and won't reach
   other applications. Only combos actually bound to a sound are registered.
 - If another app already owns a combo, the key shows a ⛔ badge (hotkey unavailable) instead of

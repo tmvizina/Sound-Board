@@ -120,8 +120,7 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   const applyHotkeyResult = useCallback(
     (result: HotkeyRegistrationResult) => {
       setUnavailableHotkeys(new Set(result.unavailable))
-      const captures = [...result.shiftNavCaptures].sort()
-      const sig = `${[...result.unavailable].sort().join(',')}|${result.stopAllRegistered}|${captures.join(',')}`
+      const sig = `${[...result.unavailable].sort().join(',')}|${result.stopAllRegistered}`
       if (hotkeyIssueSigRef.current === sig) return
       hotkeyIssueSigRef.current = sig
       if (result.unavailable.length > 0) {
@@ -132,15 +131,6 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
       }
       if (!result.stopAllRegistered) {
         notify('warn', 'The global Stop All hotkey (Ctrl+Alt+Num0) is in use by another app.')
-      }
-      if (captures.length > 0) {
-        // Windows delivers Shift+numpad as navigation keys (Shift stripped),
-        // so Shift-layer bindings listen on those instead — which consumes
-        // them system-wide. Be upfront about exactly which keys that is.
-        notify(
-          'info',
-          `Shift-layer keys work via ${captures.join(', ')} — those keys are captured while the app runs.`
-        )
       }
     },
     [notify]

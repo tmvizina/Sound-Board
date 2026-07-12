@@ -66,19 +66,18 @@ export interface ImportResult {
 }
 
 export interface HotkeyRegistrationResult {
-  /** Binding keys whose accelerators registered successfully. */
+  /**
+   * Binding keys that will fire: non-Shift layers via registered
+   * accelerators, Shift layers via the low-level numpad listener.
+   */
   registered: string[]
-  /** Binding keys another application already owns (globalShortcut.register returned false). */
+  /**
+   * Binding keys that can't fire — another application owns the combo, or
+   * (Shift layers) the keyboard listener failed to start.
+   */
   unavailable: string[]
   /** Whether the reserved Stop All combo (Ctrl+Alt+num0) registered. */
   stopAllRegistered: boolean
-  /**
-   * Navigation-key accelerators registered as stand-ins for Shift-layer
-   * bindings (Windows delivers NumLock-on Shift+numpad presses as navigation
-   * keys with Shift stripped). These keys are consumed system-wide while
-   * registered, so the UI tells the user which ones are captured.
-   */
-  shiftNavCaptures: string[]
 }
 
 /** Sent by main over 'hotkey:triggered' when the reserved Stop All combo fires. */
