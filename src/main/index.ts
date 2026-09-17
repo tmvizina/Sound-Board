@@ -22,6 +22,19 @@ import {
   resumeHotkeys,
   suspendHotkeys
 } from './hotkeys'
+import {
+  cancelCapture,
+  captureKey,
+  getTransmitState,
+  initTransmit,
+  releaseAllLatches,
+  setLatched,
+  setTransmitConfig,
+  setTransmitSuspended,
+  shutdownTransmit,
+  toggleLatch
+} from './transmit'
+import type { TransmitChannelId } from '../shared/types'
 
 /**
  * Self-test mode (dev tooling): SOUNDBOARD_SELFTEST=1 (or --selftest) makes
@@ -87,6 +100,9 @@ function createWindow(): void {
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     console.error('[main] renderer gone:', details.reason)
     releaseHotkeys()
+    // A latched push-to-talk key is physically held down in every other app
+    // until something releases it — never leave one behind on a crash.
+    shutdownTransmit()
   })
 
   if (selfTest) {
@@ -119,6 +135,7 @@ function createWindow(): void {
   }
 
   initHotkeys(mainWindow)
+  initTransmit(mainWindow)
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
     mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -164,8 +181,27 @@ function registerIpc(): void {
   ipcMain.handle('hotkeys:register', (_e, bindingKeys: string[]) =>
     registerBindings(bindingKeys)
   )
-  ipcMain.handle('hotkeys:suspend', () => suspendHotkeys())
-  ipcMain.handle('hotkeys:resume', () => resumeHotkeys())
+  ipcMain.handle('hotkeys:suspend', () => {
+    suspendHotkeys()
+    setTransmitSuspended(true)
+  })
+  ipcMain.handle('hotkeys:resume', () => {
+    setTransmitSuspended(false)
+    return resumeHotkeys()
+  })
+
+  ipcMain.handle('transmit:getState', () => getTransmitState())
+  ipcMain.handle('transmit:setConfig', (_e, config: unknown) => setTransmitConfig(config))
+  ipcMain.handle('transmit:toggle', (_e, id: TransmitChannelId) => toggleLatch(id))
+  ipcMain.handle('transmit:setLatched', (_e, id: TransmitChannelId, on: boolean) =>
+    setLatched(id, on)
+  )
+  ipcMain.handle('transmit:releaseAll', () => {
+    releaseAllLatches()
+    return getTransmitState()
+  })
+  ipcMain.handle('transmit:captureKey', () => captureKey())
+  ipcMain.handle('transmit:cancelCapture', () => cancelCapture())
 
   ipcMain.handle('app:readTestClip', async () => {
     const buf = await fsp.readFile(getTestClipPath())
@@ -199,9 +235,12 @@ app.whenReady().then(() => {
   )
 
   ensureDataDirs()
-  loadStore()
+  const store = loadStore()
   registerIpc()
   createWindow()
+  // Latching starts from the persisted config but never from a latched
+  // state: the app always boots with every key released.
+  setTransmitConfig(store.transmit)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -209,8 +248,10 @@ app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
-  // Unregister all global shortcuts on quit (spec §5) and flush pending saves.
+  // Unregister all global shortcuts on quit (spec §5), release any held
+  // push-to-talk key, and flush pending saves.
   releaseHotkeys()
+  shutdownTransmit()
   flushStore()
 })
 

@@ -7,6 +7,10 @@ OBS, or a game hears your voice *and* your sounds together.
 Numpad-driven: 9 keys × 8 modifier layers (None, Ctrl, Alt, Shift and combinations) = 72
 bindable sounds, triggered globally from any application.
 
+It also **latches push-to-talk** for you: one tap holds the game's local-chat key (or Discord's)
+down for as long as you're playing something, and another tap lets it go — see
+[Push-to-talk toggles](#push-to-talk-toggles).
+
 ## Setup
 
 ```
@@ -35,6 +39,9 @@ there are no native audio dependencies.
    **CABLE Output (VB-Audio Virtual Cable)**.
 4. Talk and hit numpad keys. The far side hears both. Use the settings page **Mic test** and
    **Play test clip** buttons plus the two live meters to confirm before you join a call.
+5. If the far side is push-to-talk (a game's local chat, or Discord), set the channel up on the
+   **Push-to-talk** page so a single tap keeps the transmit key held while the clip plays —
+   otherwise everything above is only heard for as long as you're holding that key down.
 
 Since the mix now goes to the cable instead of your speakers, enable **Local clip monitor** in
 Audio settings to hear your own clips on your default output (clips only — never your own
@@ -81,6 +88,34 @@ or mangle the mix.
 - The layer buttons under the grid change which layer you're *viewing/editing*. At playback
   time, the physical modifier keys you hold decide the layer.
 
+## Push-to-talk toggles
+
+Voice chat wants a key **held** for as long as you transmit. Playing a three-minute track down
+local chat means three minutes of holding tilde. The **Push-to-talk** page makes the app hold it
+for you: tap a toggle key once to latch the channel open, tap again to drop it.
+
+- Two independent channels — **Local chat** (the game's voice key) and **Discord** — each with
+  its own *toggle key* (the key you tap) and *held key* (the push-to-talk key the app presses
+  and keeps down). Bind either to anything the low-level listener can see: Caps Lock, tilde,
+  F-keys, numpad, modifier combos.
+- **Both channels ship disabled**, with Caps Lock → `` ` `` pre-filled for local chat. Enable
+  the channel to arm it.
+- **Toggle keys are observed, not consumed** — the key still does whatever it normally does in
+  the focused app. The one exception is Caps Lock: because Windows flips the caps state on every
+  press, the app taps it straight back (turn that off under *Behaviour* if you'd rather it
+  didn't).
+- The held key is **injected at OS level**. Discord and most games accept that; software reading
+  raw HID, or an anti-cheat that rejects injected input, will not.
+- Pick a held key you never type — tilde or Caps Lock is ideal. A letter key gets stuck down in
+  every chat box you open while the latch is on.
+- Safety rails: a per-channel **auto-release** timer (0 = off), an optional **one channel at a
+  time** mode so local chat and Discord can't both be keyed open, a **Release everything**
+  button, and a live indicator in the sidebar on every page. Every exit path — quitting, a
+  renderer crash, rebinding the key, disabling the channel — releases the held key.
+- Typing in the app's own text fields suspends *printable* toggle keys (so typing "v" in an
+  alias doesn't key Discord open), but Caps Lock and F-keys keep working, so a latch is always
+  releasable.
+
 ## Sounds & data
 
 - Import `.mp3` / `.wav` via the **Sounds** page (picker button or drag-and-drop). Files are
@@ -102,6 +137,13 @@ or mangle the mix.
   `AudioContext.setSinkId()` and read it back from the cable's mic side like Discord would.
 - `scripts/test-hotkeys.ps1` — launches the app, injects real Win32 numpad keystrokes while the
   window is unfocused, and asserts the global shortcuts fire.
+- `npm run test:latching` — drives the real push-to-talk module against a fake key driver that
+  echoes injected keys back exactly as Windows does, covering toggle matching, autorepeat,
+  exclusive mode, rebinding mid-latch, auto-release, typing suppression and shutdown. Runs
+  anywhere; no display or keyboard needed.
+- `scripts/test-transmit.ps1` (Windows) — the end-to-end version: taps Caps Lock for real and
+  asserts via `GetAsyncKeyState` that the push-to-talk key is genuinely held down system-wide
+  until the next tap, and that the caps state is restored.
 
 ## Architecture (short version)
 
@@ -112,6 +154,9 @@ or mangle the mix.
 - **Main**: filesystem (scan/import/copy), atomic JSON persistence, `globalShortcut`
   registration with suspend/resume, dialogs, permission handlers (`media`,
   `speaker-selection`) without which device labels and `setSinkId` don't work.
+- **Key hook**: `src/main/uiohook.ts` owns the one low-level keyboard listener shared by the
+  Shift-layer hotkeys and push-to-talk latching (`src/main/transmit.ts`), including the
+  one-for-one echo matching that stops injected keys from re-entering the app's own handlers.
 - **Preload**: one typed `contextBridge` API (`window.soundboard`) — the only main↔renderer
   channel.
 

@@ -4,15 +4,18 @@ import { SettingsPage } from './pages/SettingsPage'
 import { SoundsPage } from './pages/SoundsPage'
 import { SoundboardPage } from './pages/SoundboardPage'
 import { OverviewPage } from './pages/OverviewPage'
+import { TransmitPage } from './pages/TransmitPage'
 import { Toasts } from './components/Toasts'
 import { FeedbackWarning } from './components/FeedbackWarning'
+import { TransmitBar } from './components/TransmitBar'
 
-type Page = 'soundboard' | 'overview' | 'sounds' | 'settings'
+type Page = 'soundboard' | 'overview' | 'sounds' | 'transmit' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: string }> = [
   { id: 'soundboard', label: 'Soundboard', icon: '🎛️' },
   { id: 'overview', label: 'All slots', icon: '🗺️' },
   { id: 'sounds', label: 'Sounds', icon: '📚' },
+  { id: 'transmit', label: 'Push-to-talk', icon: '🎙️' },
   { id: 'settings', label: 'Audio settings', icon: '🎚️' }
 ]
 
@@ -44,6 +47,9 @@ function Shell({ initialPage }: { initialPage: Page }): React.JSX.Element {
             {item.label}
           </button>
         ))}
+        {/* A held push-to-talk key is invisible everywhere else — the bar
+            keeps it on screen whatever page is open. */}
+        <TransmitBar />
       </nav>
       {/* The overview is a fill-the-box wall view: flex column, no scrolling,
           so the 72-slot board absorbs whatever space the banner leaves. */}
@@ -52,6 +58,7 @@ function Shell({ initialPage }: { initialPage: Page }): React.JSX.Element {
         {page === 'soundboard' && <SoundboardPage />}
         {page === 'overview' && <OverviewPage />}
         {page === 'sounds' && <SoundsPage />}
+        {page === 'transmit' && <TransmitPage />}
         {page === 'settings' && <SettingsPage />}
       </main>
       <Toasts />

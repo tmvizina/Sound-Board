@@ -1036,3 +1036,147 @@ input[type='range'] {
   color: #fde68a;
   padding: 4px 10px;
 }
+
+/* ------------------------------------------------------------ push-to-talk */
+
+.transmit-bar {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transmit-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  text-align: left;
+}
+
+.transmit-pill:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.transmit-pill.live {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.transmit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--meter-track);
+  flex-shrink: 0;
+}
+
+.transmit-pill.live .transmit-dot {
+  background: var(--red);
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.9);
+  animation: transmit-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes transmit-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.transmit-elapsed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+
+.transmit-card.latched {
+  border-color: rgba(248, 113, 113, 0.5);
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.18);
+}
+
+.transmit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.transmit-head h2 {
+  margin-bottom: 14px;
+}
+
+.transmit-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--red);
+  font-size: 12px;
+  letter-spacing: 0.8px;
+}
+
+.key-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 150px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.key-chip.unset {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.key-chip.capturing {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-style: normal;
+}
+
+.conflict {
+  color: var(--amber);
+}
+
+.notes-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.45;
+}
+
+.danger-btn:hover:not(:disabled) {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+/* Key rows carry a chip, two buttons and a hint — let them wrap instead of
+   crushing the buttons, and let the toggle label size to its text. */
+.transmit-card .field-row {
+  flex-wrap: wrap;
+}
+
+.transmit-card .field-row > label.toggle {
+  width: auto;
+}
+
+.transmit-card .field-row button {
+  white-space: nowrap;
+}
+
+.transmit-card .field-row .hint {
+  flex: 1 1 220px;
+}

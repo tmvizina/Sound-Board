@@ -4,6 +4,10 @@
  * so it can be bundled into every process.
  */
 
+import { KEYCODES, makeCombo, normalizeCombo, type KeyCombo } from './keys'
+
+export type { KeyCombo }
+
 export interface SoundMeta {
   id: string
   fileName: string
@@ -48,6 +52,7 @@ export interface StoreData {
   sounds: SoundMeta[]
   bindings: Bindings
   settings: Settings
+  transmit: TransmitConfig
 }
 
 export interface ImportRejection {
@@ -132,7 +137,8 @@ export function defaultStore(): StoreData {
     schemaVersion: 1,
     sounds: [],
     bindings: {},
-    settings: { ...DEFAULT_SETTINGS }
+    settings: { ...DEFAULT_SETTINGS },
+    transmit: defaultTransmitConfig()
   }
 }
 
@@ -149,4 +155,125 @@ export function hasSupportedExtension(fileName: string): boolean {
  */
 export function looksLikeVirtualCable(label: string): boolean {
   return /cable|vb-audio|voicemeeter|virtual|voicemod|blackhole/i.test(label)
+}
+
+// --------------------------------------------------------------- transmit
+//
+// Push-to-talk latching (§PTT): games and Discord want a key HELD for as
+// long as you transmit. Playing a three-minute track means holding that key
+// for three minutes, so the app does it instead — one tap of a toggle key
+// latches the channel's key down until you tap again.
+
+/** The two independent transmit channels: the game's local chat, and Discord. */
+export const TRANSMIT_CHANNEL_IDS = ['local', 'discord'] as const
+export type TransmitChannelId = (typeof TRANSMIT_CHANNEL_IDS)[number]
+
+export const TRANSMIT_CHANNEL_LABELS: Record<TransmitChannelId, string> = {
+  local: 'Local chat',
+  discord: 'Discord'
+}
+
+export interface TransmitChannelConfig {
+  enabled: boolean
+  /** Key you tap to latch/unlatch this channel. Observed, never consumed. */
+  toggleKey: KeyCombo | null
+  /** Key the app holds down while the channel is latched (the app's PTT key). */
+  pttKey: KeyCombo | null
+  /** Safety net: drop the latch after N seconds. 0 disables the timer. */
+  autoReleaseSeconds: number
+}
+
+export interface TransmitConfig {
+  channels: Record<TransmitChannelId, TransmitChannelConfig>
+  /** Latching one channel releases the other (never transmit to both). */
+  exclusive: boolean
+  /**
+   * Caps Lock toggles the OS caps state on every press. When it's used as a
+   * toggle key, tap it back so latching doesn't leave you TYPING LIKE THIS.
+   */
+  restoreCapsLock: boolean
+}
+
+export interface TransmitChannelState {
+  latched: boolean
+  /** Epoch ms the current hold started, for the UI's elapsed timer. */
+  since: number | null
+}
+
+export interface TransmitState {
+  /** False when the low-level key listener can't run — latching is dead. */
+  available: boolean
+  error: string | null
+  channels: Record<TransmitChannelId, TransmitChannelState>
+}
+
+export const MAX_AUTO_RELEASE_SECONDS = 3600
+
+export function clampAutoRelease(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
+  return Math.min(MAX_AUTO_RELEASE_SECONDS, Math.round(value))
+}
+
+/**
+ * Defaults are pre-filled but DISABLED: an update that silently started
+ * holding a key down the first time someone hit Caps Lock would be a nasty
+ * surprise mid-match. Both channels are one checkbox away from live.
+ */
+export function defaultTransmitConfig(): TransmitConfig {
+  return {
+    channels: {
+      local: {
+        enabled: false,
+        toggleKey: makeCombo(KEYCODES.CapsLock),
+        pttKey: makeCombo(KEYCODES.Backquote),
+        autoReleaseSeconds: 0
+      },
+      discord: {
+        enabled: false,
+        toggleKey: null,
+        pttKey: null,
+        autoReleaseSeconds: 0
+      }
+    },
+    exclusive: false,
+    restoreCapsLock: true
+  }
+}
+
+export function defaultTransmitState(): TransmitState {
+  return {
+    available: true,
+    error: null,
+    channels: {
+      local: { latched: false, since: null },
+      discord: { latched: false, since: null }
+    }
+  }
+}
+
+/** Coerce a persisted/IPC-supplied transmit config into a valid shape. */
+export function normalizeTransmitConfig(raw: unknown): TransmitConfig {
+  const config = defaultTransmitConfig()
+  if (typeof raw !== 'object' || raw === null) return config
+  const data = raw as Partial<TransmitConfig>
+
+  config.exclusive = data.exclusive === true
+  config.restoreCapsLock = data.restoreCapsLock !== false
+
+  const channels = data.channels
+  if (typeof channels === 'object' && channels !== null) {
+    for (const id of TRANSMIT_CHANNEL_IDS) {
+      const channel = (channels as Record<string, unknown>)[id]
+      if (typeof channel !== 'object' || channel === null) continue
+      const c = channel as Partial<TransmitChannelConfig>
+      config.channels[id] = {
+        enabled: c.enabled === true,
+        toggleKey: normalizeCombo(c.toggleKey),
+        pttKey: normalizeCombo(c.pttKey),
+        autoReleaseSeconds: clampAutoRelease(c.autoReleaseSeconds)
+      }
+    }
+  }
+
+  return config
 }

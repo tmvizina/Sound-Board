@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "build": "electron-vite build",
     "package": "electron-vite build && electron-builder --win",
-    "selftest": "electron-vite build && node scripts/run-selftest.mjs"
+    "selftest": "electron-vite build && node scripts/run-selftest.mjs",
+    "test:latching": "node scripts/test-latching.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.1.1",

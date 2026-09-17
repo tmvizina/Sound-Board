@@ -13,12 +13,19 @@ import { invalidateImages } from './imageCache'
 import type { DeviceLists } from '../audio/AudioEngine'
 import {
   STOP_ALL_BINDING,
+  defaultTransmitConfig,
+  defaultTransmitState,
   hasSupportedExtension,
   type Bindings,
   type HotkeyRegistrationResult,
   type Settings,
-  type SoundInfo
+  type SoundInfo,
+  type TransmitChannelConfig,
+  type TransmitChannelId,
+  type TransmitConfig,
+  type TransmitState
 } from '../../../shared/types'
+import type { KeyCombo } from '../../../shared/keys'
 
 export interface Toast {
   id: number
@@ -51,6 +58,19 @@ export interface AppStateValue {
   bindings: Bindings
   assignBinding: (bindingKey: string, soundId: string | null) => Promise<void>
   unavailableHotkeys: Set<string>
+
+  /** Push-to-talk latching (§PTT). */
+  transmitConfig: TransmitConfig
+  transmitState: TransmitState
+  updateTransmitConfig: (partial: Partial<TransmitConfig>) => Promise<void>
+  updateTransmitChannel: (
+    id: TransmitChannelId,
+    patch: Partial<TransmitChannelConfig>
+  ) => Promise<void>
+  toggleTransmit: (id: TransmitChannelId) => Promise<void>
+  releaseAllTransmit: () => Promise<void>
+  captureTransmitKey: () => Promise<KeyCombo | null>
+  cancelTransmitCapture: () => Promise<void>
 
   playingSoundIds: Set<string>
   /** Increments on every trigger of a sound (including retriggers) — drives key press animations. */
@@ -95,12 +115,16 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
   const [undecodable, setUndecodable] = useState<Set<string>>(new Set())
   const [bindings, setBindings] = useState<Bindings>({})
   const [unavailableHotkeys, setUnavailableHotkeys] = useState<Set<string>>(new Set())
+  const [transmitConfig, setTransmitConfig] = useState<TransmitConfig>(defaultTransmitConfig)
+  const [transmitState, setTransmitState] = useState<TransmitState>(defaultTransmitState)
   const [playingSoundIds, setPlayingSoundIds] = useState<Set<string>>(new Set())
   const [playCounts, setPlayCounts] = useState<Record<string, number>>({})
   const [toasts, setToasts] = useState<Toast[]>([])
 
   const bindingsRef = useRef<Bindings>({})
   bindingsRef.current = bindings
+  const transmitConfigRef = useRef<TransmitConfig>(transmitConfig)
+  transmitConfigRef.current = transmitConfig
   const bootRef = useRef(false)
 
   const notify = useCallback((kind: Toast['kind'], message: string) => {
@@ -227,6 +251,11 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
         setBindings(store.bindings)
         await registerHotkeys(store.bindings)
 
+        // Main applied the persisted push-to-talk config at startup; mirror
+        // it here and read back the (always released) latch state.
+        setTransmitConfig(store.transmit)
+        setTransmitState(await window.soundboard.transmit.getState())
+
         setReady(true)
       } catch (err) {
         console.error('[app] boot failed', err)
@@ -259,6 +288,12 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
           setPlayCounts((prev) => ({ ...prev, [soundId]: (prev[soundId] ?? 0) + 1 }))
         }
       })
+    )
+
+    // Latch state changes (a toggle key pressed anywhere, an auto-release).
+    offs.push(
+      window.soundboard.transmit.onState((state) => setTransmitState(state)),
+      window.soundboard.transmit.onNotice((notice) => notify(notice.kind, notice.message))
     )
 
     // Global hotkeys fired from the main process.
@@ -517,6 +552,55 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
     [registerHotkeys]
   )
 
+  // -------------------------------------------------------- push-to-talk
+
+  const applyTransmitConfig = useCallback(
+    async (next: TransmitConfig) => {
+      setTransmitConfig(next)
+      await window.soundboard.store.save({ transmit: next })
+      setTransmitState(await window.soundboard.transmit.setConfig(next))
+    },
+    []
+  )
+
+  const updateTransmitConfig = useCallback(
+    async (partial: Partial<TransmitConfig>) => {
+      await applyTransmitConfig({ ...transmitConfigRef.current, ...partial })
+    },
+    [applyTransmitConfig]
+  )
+
+  const updateTransmitChannel = useCallback(
+    async (id: TransmitChannelId, patch: Partial<TransmitChannelConfig>) => {
+      const current = transmitConfigRef.current
+      await applyTransmitConfig({
+        ...current,
+        channels: { ...current.channels, [id]: { ...current.channels[id], ...patch } }
+      })
+    },
+    [applyTransmitConfig]
+  )
+
+  const toggleTransmit = useCallback(async (id: TransmitChannelId) => {
+    setTransmitState(await window.soundboard.transmit.toggle(id))
+  }, [])
+
+  const releaseAllTransmit = useCallback(async () => {
+    setTransmitState(await window.soundboard.transmit.releaseAll())
+  }, [])
+
+  /**
+   * Listen for the next key pressed anywhere (main's low-level hook, so it
+   * sees Caps Lock and numpad keys the DOM would mangle).
+   */
+  const captureTransmitKey = useCallback(async () => {
+    return window.soundboard.transmit.captureKey()
+  }, [])
+
+  const cancelTransmitCapture = useCallback(async () => {
+    await window.soundboard.transmit.cancelCapture()
+  }, [])
+
   // -------------------------------------------------------------- playback
 
   const play = useCallback(
@@ -555,6 +639,14 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
       bindings,
       assignBinding,
       unavailableHotkeys,
+      transmitConfig,
+      transmitState,
+      updateTransmitConfig,
+      updateTransmitChannel,
+      toggleTransmit,
+      releaseAllTransmit,
+      captureTransmitKey,
+      cancelTransmitCapture,
       playingSoundIds,
       playCounts,
       play,
@@ -582,6 +674,14 @@ export function AppStateProvider({ children }: { children: ReactNode }): React.J
     bindings,
     assignBinding,
     unavailableHotkeys,
+    transmitConfig,
+    transmitState,
+    updateTransmitConfig,
+    updateTransmitChannel,
+    toggleTransmit,
+    releaseAllTransmit,
+    captureTransmitKey,
+    cancelTransmitCapture,
     playingSoundIds,
     playCounts,
     play,

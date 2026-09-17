@@ -1,6 +1,6 @@
 import { globalShortcut, type BrowserWindow } from 'electron'
-import { createRequire } from 'node:module'
 import type { UiohookKeyboardEvent } from 'uiohook-napi'
+import { acquireHook, getHookError, isHookRunning, releaseHook } from './uiohook'
 import {
   type HotkeyRegistrationResult,
   type NumpadKey,
@@ -23,8 +23,6 @@ import {
  *   renderer suspends registration while an input has focus (suspend/resume).
  * - Shift layers don't use RegisterHotKey at all — see KP_NAV_TO_PAD below.
  */
-
-const nativeRequire = createRequire(__filename)
 
 /** Reserved: numpad 0 is a utility key, never an assignable sound key. */
 const STOP_ALL_ACCELERATOR = 'Ctrl+Alt+num0'
@@ -50,9 +48,10 @@ let lastResult: HotkeyRegistrationResult = {
  * extended, and the uiohook keyboard listener exposes that distinction as
  * separate keycodes (numpad variants below vs 0xE0xx for the real keys).
  *
- * So Shift layers are resolved here by a low-level listener instead: a
- * numpad-origin navigation keycode (NumLock on) means Shift is physically
- * held, and Ctrl/Alt arrive unmangled on the event, which picks the layer.
+ * So Shift layers are resolved by the shared low-level listener
+ * (uiohook.ts) instead: a numpad-origin navigation keycode (NumLock on)
+ * means Shift is physically held, and Ctrl/Alt arrive unmangled on the
+ * event, which picks the layer.
  * Unlike RegisterHotKey combos these presses are OBSERVED, not consumed —
  * the focused app still receives the navigation keystroke.
  */
@@ -86,11 +85,9 @@ const KP_DIGIT_TO_PAD: Record<number, NumpadKey> = {
   0x49: 9
 }
 
-type UiohookModule = typeof import('uiohook-napi')
+/** Consumer id under which this module holds the shared keyboard hook. */
+const HOOK_CONSUMER_ID = 'hotkeys'
 
-let hookState: 'idle' | 'running' | 'failed' = 'idle'
-let hookInstance: UiohookModule['uIOhook'] | null = null
-let hookHandlersAttached = false
 /** Pads currently held, to fire once per press (autorepeat sends keydowns only). */
 const heldPads = new Set<NumpadKey>()
 
@@ -112,38 +109,25 @@ function onHookKeyUp(e: UiohookKeyboardEvent): void {
   if (pad) heldPads.delete(pad)
 }
 
-/** Start the listener (once). False when the native module can't load/start. */
+/**
+ * Join the shared listener (idempotent). False when the native module can't
+ * load or start — Shift layers then report as unavailable rather than
+ * silently doing nothing.
+ */
 function ensureShiftHook(): boolean {
-  if (hookState === 'running') return true
-  if (hookState === 'failed') return false
-  try {
-    // Lazy require: a missing/broken native module must degrade to "Shift
-    // layers unavailable", never block app startup.
-    const { uIOhook } = nativeRequire('uiohook-napi') as UiohookModule
-    if (!hookHandlersAttached) {
-      uIOhook.on('keydown', onHookKeyDown)
-      uIOhook.on('keyup', onHookKeyUp)
-      hookHandlersAttached = true
-    }
-    uIOhook.start()
-    hookInstance = uIOhook
-    hookState = 'running'
-    return true
-  } catch (err) {
-    hookState = 'failed'
-    console.error('[hotkeys] Shift-layer key listener failed — Shift layers disabled:', err)
-    return false
+  const ok = acquireHook({
+    id: HOOK_CONSUMER_ID,
+    onKeyDown: onHookKeyDown,
+    onKeyUp: onHookKeyUp
+  })
+  if (!ok) {
+    console.error('[hotkeys] Shift-layer key listener unavailable:', getHookError())
   }
+  return ok
 }
 
 function stopShiftHook(): void {
-  if (hookState !== 'running') return
-  try {
-    hookInstance?.stop()
-  } catch (err) {
-    console.error('[hotkeys] failed to stop key listener:', err)
-  }
-  hookState = 'idle'
+  releaseHook(HOOK_CONSUMER_ID)
   heldPads.clear()
 }
 
@@ -218,7 +202,7 @@ function applyRegistrations(): HotkeyRegistrationResult {
 
   console.log(
     `[hotkeys] registered=[${result.registered.join(' ')}] unavailable=[${result.unavailable.join(' ')}] ` +
-      `shiftHook=${hookState} stopAll=${result.stopAllRegistered}`
+      `shiftHook=${isHookRunning() ? 'running' : (getHookError() ?? 'idle')} stopAll=${result.stopAllRegistered}`
   )
 
   lastResult = result

@@ -7,7 +7,8 @@ import {
   type SoundMeta,
   DEFAULT_SETTINGS,
   clampSoundVolume,
-  defaultStore
+  defaultStore,
+  normalizeTransmitConfig
 } from '../shared/types'
 import { getStorePath } from './paths'
 
@@ -83,6 +84,10 @@ function normalize(raw: unknown): StoreData {
     }
   }
 
+  // Absent in stores written before push-to-talk latching existed; the
+  // normalizer fills in disabled defaults rather than migrating anything.
+  store.transmit = normalizeTransmitConfig(data.transmit)
+
   return store
 }
 
@@ -125,6 +130,7 @@ export function saveStore(partial: Partial<StoreData>): StoreData {
   if (partial.sounds) store.sounds = partial.sounds
   if (partial.bindings) store.bindings = partial.bindings
   if (partial.settings) store.settings = { ...store.settings, ...partial.settings }
+  if (partial.transmit) store.transmit = normalizeTransmitConfig(partial.transmit)
   scheduleSave()
   return store
 }
